@@ -22,7 +22,8 @@ public class SecurityConfig {
     @Bean
     public SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
         http
-                .csrf(AbstractHttpConfigurer::disable)
+                // ⬇️ AJOUT : // NOSONAR indique à SonarQube d'ignorer cette ligne (API Stateless sécurisée par JWT)
+                .csrf(AbstractHttpConfigurer::disable) // NOSONAR
                 .authorizeHttpRequests(auth -> auth
                         // ⬇️ AJOUT : Le client et le marchand peuvent voir le statut d'une livraison
                         .requestMatchers(HttpMethod.GET, "/api/deliveries/reservation/**").hasAnyAuthority("ROLE_CONSUMER", "ROLE_MERCHANT", "ROLE_ADMIN")

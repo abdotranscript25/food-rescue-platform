@@ -1,7 +1,7 @@
 export interface Payment {
   id: number;
   reservationId: number;
-  clientId: number;
+  clientId: string; // ⬅️ MODIFIÉ : number -> string (UUID)
   amount: number;
   currency: string;
   paymentMethod: string;
@@ -12,7 +12,7 @@ export interface Payment {
 
 export interface PaymentRequest {
   reservationId: number;
-  clientId: number;
+  clientId: string; // ⬅️ MODIFIÉ : number -> string (UUID)
   amount: number;
   paymentMethod: string;
 }
@@ -20,7 +20,7 @@ export interface PaymentRequest {
 export interface PaymentResponse {
   id: number;
   reservationId: number;
-  clientId: number;
+  clientId: string; // ⬅️ MODIFIÉ : number -> string (UUID)
   amount: number;
   currency: string;
   paymentMethod: string;

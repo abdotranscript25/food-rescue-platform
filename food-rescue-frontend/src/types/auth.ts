@@ -1,4 +1,4 @@
-export type Role = 'CONSUMER' | 'MERCHANT' | 'ADMIN';
+export type Role = 'CONSUMER' | 'MERCHANT' | 'DRIVER' | 'ADMIN'; // ⬅️ AJOUT DRIVER
 
 export interface LoginRequest {
   email: string;
@@ -14,6 +14,7 @@ export interface RegisterRequest {
   role: Role;
   address?: string;
   city?: string;
+  vehicleType?: string; // ⬅️ AJOUT POUR LE LIVREUR
 }
 
 export interface AuthResponse {

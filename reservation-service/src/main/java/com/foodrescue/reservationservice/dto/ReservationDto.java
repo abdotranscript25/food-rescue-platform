@@ -1,5 +1,6 @@
 package com.foodrescue.reservationservice.dto;
 
+import com.foodrescue.reservationservice.entity.DeliveryType; // ⬅️ AJOUT
 import com.foodrescue.reservationservice.entity.ReservationStatus;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
@@ -20,6 +21,8 @@ public class ReservationDto {
     private Integer quantity;
     private BigDecimal totalPrice;
     private ReservationStatus status;
+    private DeliveryType deliveryType; // ⬅️ AJOUT
+    private BigDecimal deliveryFee; // ⬅️ AJOUT : frais de livraison (inclus dans totalPrice)
     private LocalDateTime reservationDate;
     private LocalDateTime cancelledAt;
 }

@@ -11,6 +11,18 @@ spring:
     username: guest             # Identifiant par défaut de RabbitMQ
     password: guest             # Mot de passe par défaut de RabbitMQ
 
+    # ⬇️ AJOUT : un message impossible à traiter (format invalide...) est réessayé 3 fois puis abandonné,
+    # au lieu d'être remis en file indéfiniment (ce qui bloquerait la file « notification.queue »).
+    listener:
+      simple:
+        default-requeue-rejected: false
+        retry:
+          enabled: true
+          max-attempts: 3
+          initial-interval: 2s
+          multiplier: 2
+    # ----------------------------------
+
   # Configuration du serveur SMTP pour l'envoi d'emails (ex. Gmail)
   mail:
     host: smtp.gmail.com
@@ -31,3 +43,13 @@ eureka:
       defaultZone: http://localhost:8761/eureka/
   instance:
     prefer-ip-address: true
+
+# ⬇️ AJOUT POUR PROMETHEUS ⬇️
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus
+  metrics:
+    tags:
+      application: ${spring.application.name}

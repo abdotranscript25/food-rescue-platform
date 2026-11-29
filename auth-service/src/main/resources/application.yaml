@@ -14,6 +14,16 @@ spring:
     show-sql: true
     open-in-view: false
 
+  # ⬇️ AJOUT : délais maximum des appels Feign (création du profil dans user-service)
+  cloud:
+    openfeign:
+      client:
+        config:
+          default:
+            connectTimeout: 5000   # 5 secondes pour établir la connexion
+            readTimeout: 30000     # 30 secondes pour obtenir la réponse
+  # ----------------------------------
+
 eureka:
   client:
     service-url:
@@ -31,7 +41,28 @@ mfa:
   digits: 6                     # Nombre de chiffres du code OTP (standard : 6)
   period: 30                    # Durée de validité d'un code (en secondes)
 
+# ⬇️ AJOUT : réglages de sécurité (les valeurs par défaut conviennent au développement local)
+app:
+  cookie:
+    secure: ${COOKIE_SECURE:false}        # true en production (HTTPS)
+    same-site: ${COOKIE_SAME_SITE:Lax}    # None si le frontend et l'API sont sur des domaines différents (nécessite secure=true)
+  password:
+    min-length: 6                         # à passer à 8 en même temps que la règle du frontend
+  security:
+    max-failed-attempts: 5                # échecs de connexion / MFA avant blocage
+    lock-minutes: 15                      # durée du blocage
+
 logging:
   level:
     org.springframework.security: DEBUG
     com.foodrescue.authservice: DEBUG
+
+# ⬇️ AJOUT POUR PROMETHEUS ⬇️
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus
+  metrics:
+    tags:
+      application: ${spring.application.name}

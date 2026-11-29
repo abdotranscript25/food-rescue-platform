@@ -1,9 +1,9 @@
 import { Navigate, Outlet } from 'react-router-dom';
+import { hasRole } from '@/lib/roles';
 import { useAuthStore } from '@/store/authStore';
-import type { Role } from '@/types/auth';
 
 interface ProtectedRouteProps {
-  allowedRoles?: Role[];
+  allowedRoles?: string[];
 }
 
 export default function ProtectedRoute({ allowedRoles }: ProtectedRouteProps) {
@@ -13,7 +13,8 @@ export default function ProtectedRoute({ allowedRoles }: ProtectedRouteProps) {
     return <Navigate to="/login" replace />;
   }
 
-  if (allowedRoles && role && !allowedRoles.includes(role)) {
+  // Les rôles sont comparés sans le préfixe "ROLE_" (le backend renvoie parfois l'un, parfois l'autre)
+  if (allowedRoles && role && !hasRole(role, ...allowedRoles)) {
     return <Navigate to="/dashboard" replace />;
   }
 

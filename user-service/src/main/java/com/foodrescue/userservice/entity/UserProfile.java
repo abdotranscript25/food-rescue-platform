@@ -18,7 +18,7 @@ public class UserProfile {
 
     @Id
     @Column(length = 36, nullable = false, updatable = false)
-    private String id;   // ⬅️ L'ID vient de auth-service, pas de @GeneratedValue
+    private String id;
 
     @Column(nullable = false)
     private String firstName;
@@ -35,14 +35,25 @@ public class UserProfile {
     private String address;
     private String city;
 
+    // ⬇️ AJOUT POUR LA GÉOLOCALISATION
+    private Double latitude;
+    private Double longitude;
+    // ------------------------------
+
     private String role;
+
+    // --- AJOUTS POUR LE RÔLE DRIVER ---
+    private String vehicleType; // Ex: "MOTO", "VELO", "VOITURE"
+
+    @Builder.Default
+    private Boolean isAvailable = false;
+    // ----------------------------------
 
     private LocalDateTime createdAt;
     private LocalDateTime updatedAt;
 
     @PrePersist
     protected void onCreate() {
-        // ⬅️ On ne génère PLUS l'UUID ici, il est fourni par auth-service
         this.createdAt = LocalDateTime.now();
         this.updatedAt = LocalDateTime.now();
     }

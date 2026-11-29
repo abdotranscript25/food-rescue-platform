@@ -1,0 +1,51 @@
+server:
+  port: 8088
+
+spring:
+  application:
+    name: delivery-service
+
+  rabbitmq:
+    host: localhost
+    port: 5672
+    username: guest
+    password: guest
+
+  datasource:
+    url: jdbc:postgresql://localhost:5439/foodrescue_deliveries
+    username: postgres
+    password: postgres
+  jpa:
+    hibernate:
+      ddl-auto: update
+    show-sql: true
+    open-in-view: false
+
+  # ⬇️ AJOUT : délais maximum des appels Feign (évite qu'un service lent bloque l'acceptation d'une course)
+  cloud:
+    openfeign:
+      client:
+        config:
+          default:
+            connectTimeout: 3000   # 3 secondes pour établir la connexion
+            readTimeout: 10000     # 10 secondes pour obtenir la réponse
+  # ----------------------------------
+
+eureka:
+  client:
+    service-url:
+      defaultZone: http://localhost:8761/eureka/
+
+jwt:
+  secret: ${JWT_SECRET:MaCleSecreteParDefautPourLeDeveloppementLocalQuiDoitFaireAuMoins256BitsDeLongueur}
+  expiration: 86400000  # 24 heures en millisecondes
+
+# ⬇️ AJOUT POUR PROMETHEUS ⬇️
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus
+  metrics:
+    tags:
+      application: ${spring.application.name}

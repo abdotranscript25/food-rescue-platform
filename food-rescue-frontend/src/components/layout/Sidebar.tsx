@@ -1,92 +1,26 @@
 import { NavLink } from 'react-router-dom';
-import {
-  LayoutDashboard,
-  ShoppingBag,
-  CalendarCheck,
-  Store,
-  Package,
-  Users,
-  ShieldCheck,
-  Settings,
-} from 'lucide-react';
+import Logo from '@/components/brand/Logo';
+import { NAV_ITEMS } from '@/components/layout/nav';
 import { cn } from '@/lib/utils';
+import { hasRole } from '@/lib/roles';
 import { useAuthStore } from '@/store/authStore';
-import type { Role } from '@/types/auth';
-
-interface MenuItem {
-  to: string;
-  label: string;
-  icon: React.ComponentType<{ className?: string }>;
-  roles: Role[];
-}
-
-const MENU_ITEMS: MenuItem[] = [
-  {
-    to: '/dashboard',
-    label: 'Tableau de bord',
-    icon: LayoutDashboard,
-    roles: ['CONSUMER', 'MERCHANT', 'ADMIN', 'ROLE_CONSUMER', 'ROLE_MERCHANT', 'ROLE_ADMIN'],
-  },
-  {
-    to: '/offers',
-    label: 'Offres disponibles',
-    icon: ShoppingBag,
-    roles: ['CONSUMER', 'MERCHANT', 'ADMIN', 'ROLE_CONSUMER', 'ROLE_MERCHANT', 'ROLE_ADMIN'],
-  },
-  {
-    to: '/reservations',
-    label: 'Mes réservations',
-    icon: CalendarCheck,
-    roles: ['CONSUMER', 'ROLE_CONSUMER'],
-  },
-  {
-    to: '/merchant/reservations',
-    label: 'Réservations clients',
-    icon: CalendarCheck,
-    roles: ['MERCHANT', 'ROLE_MERCHANT', 'ADMIN', 'ROLE_ADMIN'],
-  },
-  {
-    to: '/my-offers',
-    label: 'Mes offres',
-    icon: Store,
-    roles: ['MERCHANT', 'ROLE_MERCHANT', 'ADMIN', 'ROLE_ADMIN'],
-  },
-  {
-    to: '/my-products',
-    label: 'Mes produits',
-    icon: Package,
-    roles: ['MERCHANT', 'ROLE_MERCHANT'],
-  },
-  {
-    to: '/admin/users',
-    label: 'Utilisateurs',
-    icon: Users,
-    roles: ['ADMIN', 'ROLE_ADMIN'],
-  },
-  {
-    to: '/security',
-    label: 'Sécurité (MFA)',
-    icon: ShieldCheck,
-    roles: ['CONSUMER', 'MERCHANT', 'ADMIN', 'ROLE_CONSUMER', 'ROLE_MERCHANT', 'ROLE_ADMIN'],
-  },
-  {
-    to: '/profile',
-    label: 'Mon profil',
-    icon: Settings,
-    roles: ['CONSUMER', 'MERCHANT', 'ADMIN', 'ROLE_CONSUMER', 'ROLE_MERCHANT', 'ROLE_ADMIN'],
-  },
-];
 
 export default function Sidebar() {
   const role = useAuthStore((s) => s.role);
 
   if (!role) return null;
 
-  const visibleItems = MENU_ITEMS.filter((item) => item.roles.includes(role));
+  const visibleItems = NAV_ITEMS.filter((item) => hasRole(role, ...item.roles));
 
   return (
-    <aside className="w-64 min-h-[calc(100vh-4rem)] bg-white border-r border-gray-200 hidden md:block">
-      <nav className="p-4 space-y-1">
+    <aside className="fixed inset-y-0 left-0 z-30 hidden w-64 flex-col border-r bg-card/60 backdrop-blur-xl md:flex">
+      <div className="flex h-16 items-center px-6">
+        <NavLink to="/dashboard" aria-label="Food Rescue, accueil">
+          <Logo size={34} />
+        </NavLink>
+      </div>
+
+      <nav className="flex-1 space-y-1 overflow-y-auto px-3 py-4">
         {visibleItems.map((item) => {
           const Icon = item.icon;
           return (
@@ -95,19 +29,33 @@ export default function Sidebar() {
               to={item.to}
               className={({ isActive }) =>
                 cn(
-                  'flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-colors',
+                  'group relative flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition-colors',
                   isActive
-                    ? 'bg-green-50 text-green-700'
-                    : 'text-gray-600 hover:bg-gray-100 hover:text-gray-900'
+                    ? 'bg-primary/10 text-primary'
+                    : 'text-muted-foreground hover:bg-accent hover:text-foreground'
                 )
               }
             >
-              <Icon className="w-4 h-4 shrink-0" />
-              <span>{item.label}</span>
+              {({ isActive }) => (
+                <>
+                  <span
+                    className={cn(
+                      'absolute left-0 top-1/2 h-5 w-1 -translate-y-1/2 rounded-r-full bg-brand-gradient transition-opacity',
+                      isActive ? 'opacity-100' : 'opacity-0'
+                    )}
+                  />
+                  <Icon className="size-[18px] shrink-0" />
+                  <span>{item.label}</span>
+                </>
+              )}
             </NavLink>
           );
         })}
       </nav>
+
+      <div className="border-t p-4 text-xs text-muted-foreground">
+        Un panier sauvé, c'est un repas qui ne finit pas à la poubelle.
+      </div>
     </aside>
   );
 }

@@ -27,6 +27,10 @@ public class SecurityConfig {
                         // AJOUT STRIPE : Le webhook doit être accessible sans JWT
                         .requestMatchers("/api/payments/webhook").permitAll()
                         .requestMatchers("/api/payments/**").authenticated()
+
+                        // ⬇️ AJOUT POUR PROMETHEUS ⬇️
+                        .requestMatchers("/actuator/**").permitAll()
+
                         .anyRequest().permitAll()
                 )
                 .addFilterBefore(jwtAuthFilter, UsernamePasswordAuthenticationFilter.class);

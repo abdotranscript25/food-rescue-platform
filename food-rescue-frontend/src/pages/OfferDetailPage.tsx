@@ -1,49 +1,88 @@
 import { useEffect, useState } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, Clock, ShoppingBag, Store, Plus, Minus, AlertTriangle, CreditCard } from 'lucide-react';
+import { useNavigate, useParams } from 'react-router-dom';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { AlertTriangle, ArrowLeft, Clock, CreditCard, MapPin, Minus, Package, Plus, ShieldCheck, Store, Truck, UtensilsCrossed } from 'lucide-react';
+import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
-import { Card } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
+import { ReviewSection } from '@/components/ui/ReviewSection';
+import BrandLoader from '@/components/brand/BrandLoader';
+import AnimatedNumber from '@/components/common/AnimatedNumber';
+import EmptyState from '@/components/common/EmptyState';
 import { offerApi } from '@/api/offerApi';
 import { reservationApi } from '@/api/reservationApi';
 import { paymentApi } from '@/api/paymentApi';
+import { userApi } from '@/api/userApi';
+import axiosClient from '@/api/axiosClient';
+import { getErrorMessage } from '@/lib/errors';
+import { formatMAD, initials, resolveImageUrl, timeUntil } from '@/lib/format';
+import { hasRole } from '@/lib/roles';
+import { cn } from '@/lib/utils';
 import { useAuthStore } from '@/store/authStore';
-import { ReviewSection } from '@/components/ui/ReviewSection';
 
 export default function OfferDetailPage() {
   const { id } = useParams();
   const navigate = useNavigate();
-  const { isAuthenticated, role, user } = useAuthStore();
+  const { isAuthenticated, role, id: userId } = useAuthStore();
   const queryClient = useQueryClient();
 
-  const [offer, setOffer] = useState<any>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(false);
   const [quantity, setQuantity] = useState(1);
-
-  // État simplifié pour le paiement
+  const [deliveryType, setDeliveryType] = useState<'PICKUP' | 'DELIVERY'>('PICKUP');
   const [isProcessingPayment, setIsProcessingPayment] = useState(false);
 
+  // Rafraîchit le compte à rebours toutes les 30 secondes
+  const [, setTick] = useState(0);
   useEffect(() => {
-    if (!id) return;
+    const timer = setInterval(() => setTick((v) => v + 1), 30_000);
+    return () => clearInterval(timer);
+  }, []);
 
-    offerApi.getOfferById(Number(id))
-      .then((data) => {
-        setOffer(data);
-        setLoading(false);
-      })
-      .catch((err) => {
-        console.error("Erreur chargement offre:", err);
-        setError(true);
-        setLoading(false);
-      });
-  }, [id]);
+  const { data: offer, isLoading, isError } = useQuery({
+    queryKey: ['offer', id],
+    queryFn: () => offerApi.getOfferById(Number(id)),
+    enabled: !!id,
+  });
+
+  const merchantId = offer?.merchant?.id ?? offer?.merchantId;
+
+  // Vue publique du commerçant (nom, ville, adresse de la boutique)
+  const { data: merchant } = useQuery({
+    queryKey: ['merchant', merchantId],
+    queryFn: () => userApi.getProfileById(String(merchantId)),
+    enabled: !!merchantId,
+    retry: false,
+  });
+
+  // Frais de livraison estimés selon la distance (le montant final est calculé et confirmé par le serveur)
+  const feeQuery = useQuery({
+    queryKey: ['delivery-fee', id, userId],
+    queryFn: () => reservationApi.estimateDeliveryFee(Number(id), String(userId)),
+    enabled: deliveryType === 'DELIVERY' && !!id && !!userId,
+    retry: false,
+    staleTime: 60_000,
+  });
+  const deliveryFee = feeQuery.data ?? 15;
 
   const reservationMutation = useMutation({
     mutationFn: async () => {
       if (!isAuthenticated) {
-        throw new Error("Veuillez vous connecter en tant que consommateur pour réserver.");
+        throw new Error('Veuillez vous connecter en tant que consommateur pour réserver.');
+      }
+      if (!offer) {
+        throw new Error("L'offre n'est pas chargée.");
+      }
+
+      // Vérification de la localisation du client (lue à jour depuis le profil, pas depuis le store)
+      let profile: { latitude?: number | null; longitude?: number | null } | null = null;
+      try {
+        const res = await axiosClient.get(`/api/users/profiles/${userId}`);
+        profile = res.data;
+      } catch (err) {
+        console.error('Erreur lors de la lecture du profil client:', err);
+      }
+
+      if (profile?.latitude == null || profile?.longitude == null) {
+        throw new Error("Veuillez configurer votre adresse de livraison dans votre profil avant de commander (menu « Mon profil »).");
       }
 
       setIsProcessingPayment(true);
@@ -51,219 +90,273 @@ export default function OfferDetailPage() {
       // 1. Création de la réservation dans le backend
       const reservation = await reservationApi.createReservation({
         offerId: Number(id),
-        quantity: quantity,
-      } as any);
+        quantity,
+        deliveryType,
+      });
 
-      // 2. Traitement du paiement dans le payment-service
+      // 2. Traitement du paiement dans le payment-service (le montant officiel est recalculé côté serveur)
       try {
-        const totalAmount = offer.discountedPrice * quantity;
+        const baseAmount = offer.discountedPrice * quantity;
+        const currentDeliveryFee = deliveryType === 'DELIVERY' ? deliveryFee : 0;
+
         const paymentResponse = await paymentApi.processPayment({
           reservationId: reservation.id,
-          clientId: user?.id ? Number(user.id) : 1,
-          amount: totalAmount,
-          paymentMethod: 'STRIPE', // On indique simplement que c'est via Stripe
+          clientId: userId ? String(userId) : 'unknown',
+          amount: baseAmount + currentDeliveryFee,
+          paymentMethod: 'STRIPE',
         });
 
         // 3. REDIRECTION DIRECTE VERS STRIPE
-        if (paymentResponse.checkoutUrl) {
-          window.location.href = paymentResponse.checkoutUrl;
+        const checkoutUrl = (paymentResponse as { checkoutUrl?: string }).checkoutUrl;
+        if (checkoutUrl) {
+          window.location.href = checkoutUrl;
         } else {
           throw new Error("L'URL de paiement Stripe n'a pas été retournée par le serveur.");
         }
-
-      } catch (payErr: any) {
+      } catch (payErr: unknown) {
         setIsProcessingPayment(false);
-        throw new Error(payErr.response?.data?.message || payErr.message || "Erreur de paiement");
+        throw new Error(getErrorMessage(payErr, 'Erreur de paiement'));
       }
 
       return reservation;
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['my-reservations'] });
-      queryClient.invalidateQueries({ queryKey: ['available-offers'] });
-      // L'utilisateur est redirigé vers Stripe, donc on ne fait rien de plus ici.
+      void queryClient.invalidateQueries({ queryKey: ['my-reservations'] });
+      void queryClient.invalidateQueries({ queryKey: ['offers'] });
+      // L'utilisateur est redirigé vers Stripe : rien d'autre à faire ici.
     },
-    onError: (err: any) => {
+    onError: (err: unknown) => {
       setIsProcessingPayment(false);
-      const msg = err?.response?.data?.message || err.message || "Erreur lors de la réservation.";
-      alert(`Erreur : ${msg}`);
+      toast.error(getErrorMessage(err, 'Erreur lors de la réservation.'));
     },
   });
 
-  if (loading) {
+  if (isLoading) {
     return (
-      <div className="max-w-4xl mx-auto p-6 space-y-4">
-        <Skeleton className="h-8 w-32" />
-        <Skeleton className="h-96 w-full rounded-2xl" />
+      <div className="mx-auto grid max-w-6xl gap-8 lg:grid-cols-[1.15fr_0.85fr]">
+        <Skeleton className="aspect-[4/3] w-full rounded-3xl" />
+        <div className="space-y-4">
+          <Skeleton className="h-8 w-2/3" />
+          <Skeleton className="h-4 w-full" />
+          <Skeleton className="h-44 w-full rounded-3xl" />
+        </div>
       </div>
     );
   }
 
-  if (error || !offer) {
+  if (isError || !offer) {
     return (
-      <div className="max-w-4xl mx-auto p-12 text-center space-y-4">
-        <h2 className="text-xl font-bold text-gray-900">Offre introuvable</h2>
-        <p className="text-gray-500">Cette offre n'existe plus ou l'ID est invalide.</p>
-        <Button onClick={() => navigate(-1)} variant="outline">
-          Retour
-        </Button>
-      </div>
+      <EmptyState
+        icon={Package}
+        title="Offre introuvable"
+        description="Cette offre n'existe plus ou le lien est invalide."
+        action={
+          <Button onClick={() => navigate('/offers')} className="btn-brand rounded-full px-6">
+            Voir les offres
+          </Button>
+        }
+      />
     );
   }
 
-  const isExpired =
-    offer.status === 'EXPIRED' ||
-    (offer.expiresAt && new Date(offer.expiresAt) < new Date());
-
+  const time = timeUntil(offer.expiresAt);
   const maxStock = offer.remainingQuantity ?? 0;
-  const cantReserve = isExpired || maxStock <= 0;
-
+  const cantReserve = time.expired || maxStock <= 0 || offer.status === 'CANCELLED';
+  const safeQuantity = Math.min(quantity, Math.max(1, maxStock));
   const discount =
-    offer.originalPrice > 0
-      ? Math.round(
-          ((offer.originalPrice - offer.discountedPrice) / offer.originalPrice) * 100
-        )
-      : 0;
-
-  const merchantId = offer.merchant?.id ?? offer.merchantId;
+    offer.originalPrice > 0 ? Math.round(((offer.originalPrice - offer.discountedPrice) / offer.originalPrice) * 100) : 0;
+  const total = offer.discountedPrice * safeQuantity + (deliveryType === 'DELIVERY' ? deliveryFee : 0);
+  const image = resolveImageUrl(offer.product?.imageUrl ?? offer.imageUrl);
+  const isConsumer = hasRole(role, 'CONSUMER');
 
   return (
-    <div className="max-w-4xl mx-auto p-6 space-y-6">
+    <div className="mx-auto max-w-6xl space-y-10">
+      {(reservationMutation.isPending || isProcessingPayment) && (
+        <BrandLoader fullscreen label="Préparation du paiement sécurisé…" />
+      )}
+
       <button
         onClick={() => navigate(-1)}
-        className="flex items-center gap-2 text-gray-600 hover:text-gray-900 transition-colors font-medium"
+        className="inline-flex items-center gap-2 text-sm font-medium text-muted-foreground transition hover:text-foreground"
       >
-        <ArrowLeft className="w-5 h-5" />
-        <span>Retour</span>
+        <ArrowLeft className="size-4" />
+        Retour
       </button>
 
-      <Card className="overflow-hidden border border-gray-100 shadow-sm grid grid-cols-1 md:grid-cols-2 gap-6 p-6 bg-white">
-        <div className="relative h-72 md:h-full min-h-[300px] bg-gray-100 rounded-xl overflow-hidden flex items-center justify-center">
-          {offer.product?.imageUrl || offer.imageUrl ? (
-            <img
-              src={offer.product?.imageUrl || offer.imageUrl}
-              alt={offer.product?.name || offer.title}
-              className="w-full h-full object-cover"
-            />
-          ) : (
-            <span className="text-6xl">🍽️</span>
-          )}
+      <div className="grid gap-8 lg:grid-cols-[1.15fr_0.85fr] lg:items-start">
+        <div className="space-y-6">
+          <div className="surface relative aspect-[4/3] overflow-hidden">
+            {image ? (
+              <img src={image} alt={offer.product?.name ?? offer.title ?? 'Offre'} className={cn('size-full object-cover', cantReserve && 'grayscale')} />
+            ) : (
+              <div className="grid size-full place-items-center bg-gradient-to-br from-accent to-mint text-primary/60">
+                <UtensilsCrossed className="size-16" />
+              </div>
+            )}
+            {discount > 0 && !cantReserve && (
+              <span className="absolute left-4 top-4 rounded-full bg-gradient-to-br from-citrus to-[oklch(0.62_0.2_38)] px-4 py-1.5 font-display text-lg font-bold text-white shadow-lg">
+                -{discount}%
+              </span>
+            )}
+            {cantReserve && (
+              <span className="absolute inset-0 grid place-items-center bg-black/50 font-display text-2xl font-bold text-white">
+                {time.expired ? 'Offre expirée' : 'Épuisée'}
+              </span>
+            )}
+          </div>
 
-          {isExpired ? (
-            <span className="absolute top-4 left-4 bg-red-600 text-white font-bold px-3 py-1 rounded-full text-sm shadow">
-              Expiré
-            </span>
-          ) : discount > 0 ? (
-            <span className="absolute top-4 left-4 bg-red-500 text-white font-bold px-3 py-1 rounded-full text-sm shadow">
-              -{discount}%
-            </span>
-          ) : null}
-        </div>
-
-        <div className="flex flex-col justify-between space-y-4">
-          <div className="space-y-2">
-            <span className="text-xs font-semibold uppercase tracking-wider text-green-600 bg-green-50 px-2.5 py-1 rounded-md">
-              {offer.product?.category || 'Anti-gaspillage'}
-            </span>
-            <h1 className="text-2xl font-bold text-gray-900">
-              {offer.product?.name || offer.title || 'Offre spéciale'}
-            </h1>
-            <p className="text-gray-600 text-sm leading-relaxed">
+          <div className="space-y-3">
+            <p className="text-sm font-semibold text-primary">{offer.product?.category ?? 'Anti-gaspillage'}</p>
+            <h1 className="font-display text-3xl font-bold sm:text-4xl">{offer.product?.name ?? offer.title ?? 'Offre spéciale'}</h1>
+            <p className="leading-relaxed text-muted-foreground">
               {offer.product?.description || offer.description || 'Profitez de cette offre anti-gaspillage de qualité.'}
             </p>
           </div>
 
-          <div className="flex items-baseline gap-3">
-            <span className="text-3xl font-extrabold text-green-600">
-              {(offer.discountedPrice * quantity).toFixed(2)} MAD
-            </span>
-            {quantity === 1 && (
-              <span className="text-lg text-gray-400 line-through">
-                {offer.originalPrice?.toFixed(2)} MAD
+          {merchant && (
+            <div className="surface flex items-center gap-4 p-4">
+              <span className="grid size-12 shrink-0 place-items-center rounded-full bg-brand-gradient font-display text-lg font-bold text-white">
+                {initials(merchant.firstName, merchant.lastName)}
               </span>
-            )}
-            <span className="text-xs text-gray-500">({offer.discountedPrice?.toFixed(2)} MAD / unité)</span>
-          </div>
-
-          <div className="space-y-2 text-sm text-gray-600 border-t border-gray-100 pt-4">
-            <div className="flex items-center gap-2">
-              <Clock className="w-4 h-4 text-orange-500" />
-              <span>Expire le : <strong>{offer.expiresAt ? new Date(offer.expiresAt).toLocaleString('fr-FR') : 'N/A'}</strong></span>
-            </div>
-            <div className="flex items-center gap-2">
-              <ShoppingBag className="w-4 h-4 text-blue-500" />
-              <span>Quantité restante : <strong>{maxStock} unités</strong></span>
-            </div>
-            {offer.merchant && (
-              <div className="flex items-center gap-2">
-                <Store className="w-4 h-4 text-green-600" />
-                <span>Commerçant : <strong>{offer.merchant.firstName} {offer.merchant.lastName}</strong></span>
+              <div className="min-w-0">
+                <p className="text-xs text-muted-foreground">Proposé par</p>
+                <p className="truncate font-semibold">
+                  {merchant.firstName} {merchant.lastName}
+                </p>
+                {(merchant.address || merchant.city) && (
+                  <p className="flex items-center gap-1 truncate text-xs text-muted-foreground">
+                    <MapPin className="size-3 shrink-0" />
+                    {[merchant.address, merchant.city].filter(Boolean).join(', ')}
+                  </p>
+                )}
               </div>
-            )}
+              <Store className="ml-auto size-5 shrink-0 text-primary/50" />
+            </div>
+          )}
+        </div>
+
+        <aside className="surface space-y-6 p-6 lg:sticky lg:top-24">
+          <div className="space-y-1">
+            <div className="flex items-baseline gap-3">
+              <AnimatedNumber value={total} decimals={2} suffix=" MAD" className="font-display text-4xl font-bold text-primary" duration={500} />
+              {safeQuantity === 1 && deliveryType === 'PICKUP' && offer.originalPrice > offer.discountedPrice && (
+                <span className="text-lg text-muted-foreground line-through">{formatMAD(offer.originalPrice)}</span>
+              )}
+            </div>
+            <p className="text-xs text-muted-foreground">
+              {formatMAD(offer.discountedPrice)} / unité
+              {deliveryType === 'DELIVERY' && `, plus ${formatMAD(deliveryFee)} de livraison`}
+            </p>
           </div>
 
-          {(role === 'CONSUMER' || role === 'ROLE_CONSUMER') && (
+          <ul className="space-y-2.5 text-sm">
+            <li className={cn('flex items-center gap-2.5', time.urgent ? 'font-semibold text-citrus' : 'text-muted-foreground')}>
+              <Clock className="size-4 shrink-0" />
+              {time.label}
+            </li>
+            <li className="flex items-center gap-2.5 text-muted-foreground">
+              <Package className="size-4 shrink-0" />
+              {maxStock} unité{maxStock > 1 ? 's' : ''} restante{maxStock > 1 ? 's' : ''}
+            </li>
+          </ul>
+
+          {isConsumer ? (
             !cantReserve ? (
-              <div className="space-y-3 pt-4 border-t border-gray-100">
+              <div className="space-y-5 border-t pt-5">
                 <div className="flex items-center justify-between">
-                  <span className="text-sm font-medium text-gray-700">Quantité :</span>
-                  <div className="flex items-center gap-3 border border-gray-200 rounded-lg p-1 bg-gray-50">
+                  <span className="text-sm font-medium">Quantité</span>
+                  <div className="flex items-center gap-1 rounded-full border bg-background p-1">
                     <Button
                       variant="ghost"
                       size="icon"
-                      className="h-8 w-8"
-                      onClick={() => setQuantity(Math.max(1, quantity - 1))}
-                      disabled={quantity <= 1 || isProcessingPayment}
+                      className="size-9 rounded-full"
+                      onClick={() => setQuantity(Math.max(1, safeQuantity - 1))}
+                      disabled={safeQuantity <= 1 || isProcessingPayment}
+                      aria-label="Diminuer la quantité"
                     >
-                      <Minus className="w-3.5 h-3.5" />
+                      <Minus className="size-4" />
                     </Button>
-                    <span className="font-semibold text-gray-900 w-6 text-center">{quantity}</span>
+                    <span className="w-8 text-center font-display text-lg font-bold">{safeQuantity}</span>
                     <Button
                       variant="ghost"
                       size="icon"
-                      className="h-8 w-8"
-                      onClick={() => setQuantity(Math.min(maxStock, quantity + 1))}
-                      disabled={quantity >= maxStock || isProcessingPayment}
+                      className="size-9 rounded-full"
+                      onClick={() => setQuantity(Math.min(maxStock, safeQuantity + 1))}
+                      disabled={safeQuantity >= maxStock || isProcessingPayment}
+                      aria-label="Augmenter la quantité"
                     >
-                      <Plus className="w-3.5 h-3.5" />
+                      <Plus className="size-4" />
                     </Button>
                   </div>
                 </div>
 
+                <fieldset className="space-y-2.5">
+                  <legend className="mb-1 text-sm font-medium">Mode de récupération</legend>
+                  {(
+                    [
+                      { value: 'PICKUP', title: 'Retrait en magasin', sub: 'Gratuit', icon: Store },
+                      { value: 'DELIVERY', title: 'Livraison à domicile', sub: `+ ${formatMAD(deliveryFee)}${feeQuery.isError ? ' (estimation)' : ''}`, icon: Truck },
+                    ] as const
+                  ).map(({ value, title, sub, icon: Icon }) => (
+                    <label
+                      key={value}
+                      className={cn(
+                        'flex cursor-pointer items-center gap-3 rounded-2xl border-2 p-3.5 transition-all',
+                        deliveryType === value ? 'border-primary bg-primary/8 shadow-md shadow-primary/10' : 'hover:border-primary/40'
+                      )}
+                    >
+                      <input
+                        type="radio"
+                        name="deliveryType"
+                        value={value}
+                        checked={deliveryType === value}
+                        onChange={() => setDeliveryType(value)}
+                        className="sr-only"
+                      />
+                      <span className={cn('grid size-10 shrink-0 place-items-center rounded-xl', deliveryType === value ? 'bg-primary text-primary-foreground' : 'bg-muted text-muted-foreground')}>
+                        <Icon className="size-5" />
+                      </span>
+                      <span className="flex-1">
+                        <span className="block text-sm font-semibold">{title}</span>
+                        <span className={cn('text-xs', value === 'DELIVERY' ? 'font-medium text-primary' : 'text-muted-foreground')}>{sub}</span>
+                      </span>
+                    </label>
+                  ))}
+                </fieldset>
+
                 <Button
-                  className="w-full bg-green-600 hover:bg-green-700 text-white font-semibold py-6 rounded-xl shadow-sm transition-all flex items-center justify-center gap-2"
+                  className="btn-brand h-14 w-full rounded-2xl text-base font-semibold"
                   onClick={() => reservationMutation.mutate()}
                   disabled={reservationMutation.isPending || isProcessingPayment}
                 >
-                  {reservationMutation.isPending || isProcessingPayment ? (
-                    <span>Préparation du paiement sécurisé...</span>
-                  ) : (
-                    <>
-                      <CreditCard className="w-5 h-5" />
-                      <span>Procéder au paiement ({(offer.discountedPrice * quantity).toFixed(2)} MAD)</span>
-                    </>
-                  )}
+                  <CreditCard className="mr-2 size-5" />
+                  Payer {formatMAD(total)}
                 </Button>
 
-                <p className="text-xs text-center text-gray-500 font-medium">
-                  Paiement 100% sécurisé propulsé par Stripe
+                <p className="flex items-center justify-center gap-1.5 text-xs text-muted-foreground">
+                  <ShieldCheck className="size-3.5 text-primary" />
+                  Paiement sécurisé par Stripe. Le montant final est confirmé par le serveur.
                 </p>
               </div>
             ) : (
-              <div className="p-3 bg-red-50 border border-red-100 text-red-600 text-center font-medium rounded-xl text-sm flex items-center justify-center gap-2">
-                <AlertTriangle className="w-4 h-4" />
-                {isExpired ? "Expiré - Cette offre n'est plus valide." : "Épuisé - Toutes les portions ont été sauvées !"}
+              <div className="flex items-center justify-center gap-2 rounded-2xl bg-destructive/10 p-4 text-center text-sm font-medium text-destructive">
+                <AlertTriangle className="size-4 shrink-0" />
+                {time.expired ? "Cette offre n'est plus valide." : 'Toutes les portions ont été sauvées !'}
               </div>
             )
+          ) : (
+            <p className="rounded-2xl bg-muted p-4 text-sm text-muted-foreground">
+              La réservation est réservée aux comptes clients. Connectez-vous avec un compte client pour commander ce panier.
+            </p>
           )}
-        </div>
-      </Card>
+        </aside>
+      </div>
 
       {merchantId && (
-        <div className="mt-8">
-          <h3 className="text-xl font-bold text-gray-900 mb-4">Avis sur le commerçant</h3>
+        <section className="space-y-4">
+          <h2 className="font-display text-2xl font-bold">Avis sur le commerçant</h2>
           <ReviewSection merchantId={merchantId} canReview={false} />
-        </div>
+        </section>
       )}
     </div>
   );

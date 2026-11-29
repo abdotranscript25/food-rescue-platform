@@ -27,8 +27,9 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.GET, "/api/offers/**").permitAll()
 
                         // 2. Endpoints internes (appelés par reservation-service)
-                        .requestMatchers(HttpMethod.PUT, "/api/offers/*/decrement").permitAll()
-                        .requestMatchers(HttpMethod.PUT, "/api/offers/*/increment").permitAll()
+                        // ⬇️ MODIFIÉ : ne sont plus publics. Seul un jeton « système » (ROLE_SYSTEM) peut modifier le stock.
+                        .requestMatchers(HttpMethod.PUT, "/api/offers/*/decrement").hasAuthority("ROLE_SYSTEM")
+                        .requestMatchers(HttpMethod.PUT, "/api/offers/*/increment").hasAuthority("ROLE_SYSTEM")
 
                         // 3. Publication et annulation : MERCHANT ou ADMIN
                         .requestMatchers(HttpMethod.PUT, "/api/offers/*/publish").hasAnyAuthority("ROLE_MERCHANT", "ROLE_ADMIN")
@@ -39,7 +40,7 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.PUT, "/api/offers/**").hasAnyAuthority("ROLE_MERCHANT", "ROLE_ADMIN")
                         .requestMatchers(HttpMethod.DELETE, "/api/offers/**").hasAnyAuthority("ROLE_MERCHANT", "ROLE_ADMIN")
 
-                        // 5. Actuator (monitoring)
+                        // 5. Actuator (monitoring) - Déjà parfait pour Prometheus
                         .requestMatchers("/actuator/**").permitAll()
 
                         // 6. Tout le reste nécessite un token

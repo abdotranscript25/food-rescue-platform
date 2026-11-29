@@ -24,3 +24,13 @@ eureka:
 jwt:
   secret: ${JWT_SECRET:MaCleSecreteParDefautPourLeDeveloppementLocalQuiDoitFaireAuMoins256BitsDeLongueur}
   expiration: 86400000  # 24 heures en millisecondes
+
+# ⬇️ AJOUT POUR PROMETHEUS ⬇️
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus
+  metrics:
+    tags:
+      application: ${spring.application.name}

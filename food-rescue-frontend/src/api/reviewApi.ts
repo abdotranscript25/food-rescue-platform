@@ -6,6 +6,7 @@ export interface Review {
   comment: string;
   clientId: string;   // 👈 Modifié en string (UUID)
   merchantId: string; // 👈 Modifié en string (UUID)
+  clientName?: string; // ⬅️ AJOUT : nom affiché avec l'avis (champ déjà géré par le backend)
   createdAt?: string;
 }
 

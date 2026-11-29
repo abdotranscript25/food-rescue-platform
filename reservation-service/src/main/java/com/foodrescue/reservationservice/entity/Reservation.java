@@ -37,6 +37,19 @@ public class Reservation {
     @Column(nullable = false, length = 20)
     private ReservationStatus status;
 
+    // ⬇️ AJOUT : Type de récupération
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 20)
+    @Builder.Default
+    private DeliveryType deliveryType = DeliveryType.PICKUP;
+    // ----------------------------------
+
+    // ⬇️ AJOUT : Frais de livraison inclus dans totalPrice (0 pour un retrait en magasin)
+    // Colonne volontairement NULLABLE : les anciennes réservations n'ont pas cette valeur (ddl-auto=update ne casse rien)
+    @Column(precision = 10, scale = 2)
+    private BigDecimal deliveryFee;
+    // ----------------------------------
+
     @Column(nullable = false)
     private LocalDateTime reservationDate;
 

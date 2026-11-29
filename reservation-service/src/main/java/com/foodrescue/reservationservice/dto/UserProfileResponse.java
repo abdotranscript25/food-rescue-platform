@@ -15,4 +15,9 @@ public class UserProfileResponse {
     private String phone;
     private String address;
     private String city;
+
+    // ⬇️ AJOUT POUR LA GÉOLOCALISATION
+    private Double latitude;
+    private Double longitude;
+    // ------------------------------
 }

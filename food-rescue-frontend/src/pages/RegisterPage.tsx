@@ -4,17 +4,19 @@ import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { toast } from 'sonner';
-import {
-  Leaf, Loader2, Mail, Lock, User, Phone, MapPin, ArrowRight,
-} from 'lucide-react';
+import { AlertTriangle, ArrowRight, Lock, Mail, MapPin, Phone, ShoppingBag, Store, Truck, User } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import AuthShell from '@/components/auth/AuthShell';
+import BrandLoader from '@/components/brand/BrandLoader';
+import PasswordStrength from '@/components/common/PasswordStrength';
 
 import { authApi } from '@/api/authApi';
 import { useAuthStore } from '@/store/authStore';
+import { getErrorMessage } from '@/lib/errors';
+import { cn } from '@/lib/utils';
 import type { Role } from '@/types/auth';
 
 const registerSchema = z
@@ -25,9 +27,10 @@ const registerSchema = z
     password: z.string().min(6, 'Minimum 6 caractères'),
     confirmPassword: z.string(),
     phone: z.string().optional(),
-    role: z.enum(['CONSUMER', 'MERCHANT']),
+    role: z.enum(['CONSUMER', 'MERCHANT', 'DRIVER']), // ⬅️ AJOUT DRIVER
     address: z.string().optional(),
     city: z.string().optional(),
+    vehicleType: z.string().optional(), // ⬅️ AJOUT
   })
   .refine((data) => data.password === data.confirmPassword, {
     message: 'Les mots de passe ne correspondent pas',
@@ -36,10 +39,23 @@ const registerSchema = z
 
 type RegisterForm = z.infer<typeof registerSchema>;
 
+const ROLES = [
+  { value: 'CONSUMER', label: 'Client', hint: 'Je réserve des paniers', icon: ShoppingBag },
+  { value: 'MERCHANT', label: 'Commerçant', hint: 'Je propose mes surplus', icon: Store },
+  { value: 'DRIVER', label: 'Livreur', hint: 'Je livre des commandes', icon: Truck },
+] as const;
+
+const VEHICLES = [
+  { value: 'MOTO', label: 'Moto / Scooter' },
+  { value: 'VELO', label: 'Vélo' },
+  { value: 'VOITURE', label: 'Voiture' },
+];
+
 export default function RegisterPage() {
   const navigate = useNavigate();
   const setAuth = useAuthStore((s) => s.setAuth);
   const [isLoading, setIsLoading] = useState(false);
+  const [formError, setFormError] = useState<string | null>(null);
 
   const {
     register,
@@ -59,213 +75,194 @@ export default function RegisterPage() {
       role: 'CONSUMER',
       address: '',
       city: '',
+      vehicleType: 'MOTO', // Valeur par défaut
     },
   });
 
   const selectedRole = watch('role');
+  const selectedVehicle = watch('vehicleType');
+  const password = watch('password');
 
   const onSubmit = async (data: RegisterForm) => {
     setIsLoading(true);
+    setFormError(null);
     try {
-      const { confirmPassword, ...payload } = data;
+      const { confirmPassword: _confirm, ...payload } = data;
+      void _confirm;
       const response = await authApi.register({ ...payload, role: data.role as Role });
 
-      if (response.token) {
-        // 💡 L'identifiant utilisateur est géré comme un UUID (String)
-        const userId = response.id || (response as any).userId || (response as any).user?.id;
-
-        setAuth({
-          id: userId ? String(userId) : null,
-          token: response.token,
-          email: response.email,
-          role: response.role,
-          firstName: response.firstName,
-          lastName: response.lastName,
-        });
-        toast.success(`Compte créé ! Bienvenue ${response.firstName} 🌿`);
-        navigate('/dashboard');
+      // Le serveur connecte l'utilisateur dès l'inscription (cookie de session)
+      const userId = response.id;
+      if (!userId) {
+        navigate('/login', { state: { message: 'Compte créé. Vous pouvez maintenant vous connecter.' } });
+        return;
       }
-    } catch (error: any) {
-      const message =
-        error.response?.data?.message ||
-        'Erreur lors de la création du compte.';
-      toast.error(message);
+
+      setAuth({
+        id: String(userId),
+        email: response.email,
+        role: response.role,
+        firstName: response.firstName,
+        lastName: response.lastName,
+      });
+      toast.success(`Compte créé ! Bienvenue ${response.firstName}`);
+      navigate('/dashboard');
+    } catch (error: unknown) {
+      setFormError(getErrorMessage(error, 'Erreur lors de la création du compte.'));
     } finally {
       setIsLoading(false);
     }
   };
 
   return (
-    <div className="min-h-screen flex">
-      {/* LEFT SIDE */}
-      <div className="hidden lg:flex lg:w-2/5 relative bg-gradient-to-br from-green-600 via-green-700 to-emerald-800 text-white overflow-hidden">
-        <div className="absolute -top-24 -left-24 w-96 h-96 bg-white/10 rounded-full blur-3xl" />
-        <div className="relative z-10 flex flex-col justify-between p-12 w-full">
-          <div className="flex items-center gap-3">
-            <div className="bg-white/20 backdrop-blur-sm p-3 rounded-2xl">
-              <Leaf className="w-8 h-8" />
-            </div>
-            <div>
-              <h1 className="text-2xl font-bold">Food Rescue</h1>
-              <p className="text-sm text-green-100">Plateforme anti-gaspillage</p>
-            </div>
-          </div>
+    <AuthShell wide>
+      {isLoading && <BrandLoader fullscreen label="Création de votre compte…" />}
 
-          <div className="space-y-6">
-            <h2 className="text-3xl lg:text-4xl font-bold leading-tight">
-              Créez votre compte en 30 secondes
-            </h2>
-            <p className="text-green-100">
-              Que vous soyez commerçant ou consommateur, rejoignez notre
-              communauté et faites la différence.
-            </p>
-          </div>
+      <div className="space-y-2">
+        <h1 className="font-display text-4xl font-bold">Créez votre compte</h1>
+        <p className="text-muted-foreground">Deux minutes suffisent pour rejoindre la communauté Food Rescue.</p>
+      </div>
 
-          <p className="text-sm text-green-100">
-            © 2026 Food Rescue Platform
-          </p>
+      {formError && (
+        <div role="alert" className="mt-6 flex items-start gap-2.5 rounded-xl border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive">
+          <AlertTriangle className="mt-0.5 size-4 shrink-0" />
+          <span>{formError}</span>
         </div>
-      </div>
+      )}
 
-      {/* RIGHT SIDE */}
-      <div className="flex-1 flex items-center justify-center p-6 bg-gray-50 overflow-y-auto">
-        <Card className="w-full max-w-lg shadow-lg border-0 my-8">
-          <CardHeader>
-            <CardTitle className="text-2xl">Créer un compte</CardTitle>
-            <CardDescription>
-              Rejoignez la communauté Food Rescue
-            </CardDescription>
-          </CardHeader>
+      <form onSubmit={handleSubmit(onSubmit)} className="mt-8 space-y-6" noValidate>
+        <fieldset className="space-y-3">
+          <legend className="mb-1 text-sm font-medium">Je suis</legend>
+          <div className="grid grid-cols-3 gap-2.5">
+            {ROLES.map(({ value, label, hint, icon: Icon }) => {
+              const active = selectedRole === value;
+              return (
+                <button
+                  key={value}
+                  type="button"
+                  onClick={() => setValue('role', value)}
+                  aria-pressed={active}
+                  className={cn(
+                    'flex flex-col items-start gap-2 rounded-2xl border-2 p-3.5 text-left transition-all',
+                    active ? 'border-primary bg-primary/8 shadow-md shadow-primary/10' : 'border-border bg-card hover:border-primary/40'
+                  )}
+                >
+                  <Icon className={cn('size-5', active ? 'text-primary' : 'text-muted-foreground')} />
+                  <span>
+                    <span className="block text-sm font-semibold">{label}</span>
+                    <span className="hidden text-xs text-muted-foreground sm:block">{hint}</span>
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </fieldset>
 
-          <CardContent>
-            <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
-              <div className="space-y-2">
-                <Label>Je suis :</Label>
-                <div className="grid grid-cols-2 gap-3">
-                  <button
-                    type="button"
-                    onClick={() => setValue('role', 'CONSUMER')}
-                    className={`p-3 rounded-lg border-2 transition-all text-left ${
-                      selectedRole === 'CONSUMER'
-                        ? 'border-green-600 bg-green-50'
-                        : 'border-gray-200 hover:border-gray-300'
-                    }`}
-                  >
-                    <p className="font-medium text-sm">🛒 Consommateur</p>
-                    <p className="text-xs text-gray-500">Je réserve des offres</p>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setValue('role', 'MERCHANT')}
-                    className={`p-3 rounded-lg border-2 transition-all text-left ${
-                      selectedRole === 'MERCHANT'
-                        ? 'border-green-600 bg-green-50'
-                        : 'border-gray-200 hover:border-gray-300'
-                    }`}
-                  >
-                    <p className="font-medium text-sm">🏪 Commerçant</p>
-                    <p className="text-xs text-gray-500">Je publie des offres</p>
-                  </button>
-                </div>
-              </div>
+        {selectedRole === 'DRIVER' && (
+          <fieldset className="space-y-3 animate-in fade-in slide-in-from-top-1 duration-300">
+            <legend className="mb-1 text-sm font-medium">Type de véhicule</legend>
+            <div className="flex flex-wrap gap-2">
+              {VEHICLES.map((v) => (
+                <button
+                  key={v.value}
+                  type="button"
+                  onClick={() => setValue('vehicleType', v.value)}
+                  aria-pressed={selectedVehicle === v.value}
+                  className={cn(
+                    'rounded-full border px-4 py-2 text-sm font-medium transition',
+                    selectedVehicle === v.value ? 'border-primary bg-primary text-primary-foreground' : 'bg-card hover:border-primary/40'
+                  )}
+                >
+                  {v.label}
+                </button>
+              ))}
+            </div>
+          </fieldset>
+        )}
 
-              <div className="grid grid-cols-2 gap-3">
-                <div className="space-y-2">
-                  <Label htmlFor="firstName">Prénom</Label>
-                  <div className="relative">
-                    <User className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
-                    <Input id="firstName" placeholder="Ahmed" className="pl-10" {...register('firstName')} />
-                  </div>
-                  {errors.firstName && <p className="text-xs text-red-500">{errors.firstName.message}</p>}
-                </div>
-                <div className="space-y-2">
-                  <Label htmlFor="lastName">Nom</Label>
-                  <div className="relative">
-                    <User className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
-                    <Input id="lastName" placeholder="Benali" className="pl-10" {...register('lastName')} />
-                  </div>
-                  {errors.lastName && <p className="text-xs text-red-500">{errors.lastName.message}</p>}
-                </div>
-              </div>
+        <div className="grid gap-5 sm:grid-cols-2">
+          <div className="space-y-2">
+            <Label htmlFor="firstName">Prénom</Label>
+            <div className="relative">
+              <User className="absolute left-4 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+              <Input id="firstName" placeholder="Ahmed" className="h-12 rounded-xl bg-card pl-11" {...register('firstName')} />
+            </div>
+            {errors.firstName && <p className="text-xs text-destructive">{errors.firstName.message}</p>}
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="lastName">Nom</Label>
+            <div className="relative">
+              <User className="absolute left-4 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+              <Input id="lastName" placeholder="Benali" className="h-12 rounded-xl bg-card pl-11" {...register('lastName')} />
+            </div>
+            {errors.lastName && <p className="text-xs text-destructive">{errors.lastName.message}</p>}
+          </div>
+        </div>
 
-              <div className="space-y-2">
-                <Label htmlFor="email">Email</Label>
-                <div className="relative">
-                  <Mail className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
-                  <Input id="email" type="email" placeholder="vous@exemple.com" className="pl-10" {...register('email')} />
-                </div>
-                {errors.email && <p className="text-xs text-red-500">{errors.email.message}</p>}
-              </div>
+        <div className="grid gap-5 sm:grid-cols-2">
+          <div className="space-y-2">
+            <Label htmlFor="email">Adresse e-mail</Label>
+            <div className="relative">
+              <Mail className="absolute left-4 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+              <Input id="email" type="email" autoComplete="email" placeholder="vous@exemple.com" className="h-12 rounded-xl bg-card pl-11" {...register('email')} />
+            </div>
+            {errors.email && <p className="text-xs text-destructive">{errors.email.message}</p>}
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="phone">Téléphone (optionnel)</Label>
+            <div className="relative">
+              <Phone className="absolute left-4 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+              <Input id="phone" placeholder="+212 6XX XXX XXX" className="h-12 rounded-xl bg-card pl-11" {...register('phone')} />
+            </div>
+          </div>
+        </div>
 
-              <div className="space-y-2">
-                <Label htmlFor="phone">Téléphone (optionnel)</Label>
-                <div className="relative">
-                  <Phone className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
-                  <Input id="phone" placeholder="+212 6XX XXX XXX" className="pl-10" {...register('phone')} />
-                </div>
-              </div>
+        <div className="grid gap-5 sm:grid-cols-2">
+          <div className="space-y-2">
+            <Label htmlFor="password">Mot de passe</Label>
+            <div className="relative">
+              <Lock className="absolute left-4 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+              <Input id="password" type="password" autoComplete="new-password" placeholder="••••••" className="h-12 rounded-xl bg-card pl-11" {...register('password')} />
+            </div>
+            {errors.password && <p className="text-xs text-destructive">{errors.password.message}</p>}
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="confirmPassword">Confirmer</Label>
+            <div className="relative">
+              <Lock className="absolute left-4 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+              <Input id="confirmPassword" type="password" autoComplete="new-password" placeholder="••••••" className="h-12 rounded-xl bg-card pl-11" {...register('confirmPassword')} />
+            </div>
+            {errors.confirmPassword && <p className="text-xs text-destructive">{errors.confirmPassword.message}</p>}
+          </div>
+        </div>
+        <PasswordStrength password={password} />
 
-              <div className="grid grid-cols-2 gap-3">
-                <div className="space-y-2">
-                  <Label htmlFor="password">Mot de passe</Label>
-                  <div className="relative">
-                    <Lock className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
-                    <Input id="password" type="password" placeholder="••••••" className="pl-10" {...register('password')} />
-                  </div>
-                  {errors.password && <p className="text-xs text-red-500">{errors.password.message}</p>}
-                </div>
-                <div className="space-y-2">
-                  <Label htmlFor="confirmPassword">Confirmer</Label>
-                  <div className="relative">
-                    <Lock className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
-                    <Input id="confirmPassword" type="password" placeholder="••••••" className="pl-10" {...register('confirmPassword')} />
-                  </div>
-                  {errors.confirmPassword && <p className="text-xs text-red-500">{errors.confirmPassword.message}</p>}
-                </div>
-              </div>
+        <div className="grid gap-5 sm:grid-cols-2">
+          <div className="space-y-2">
+            <Label htmlFor="address">Adresse (optionnel)</Label>
+            <div className="relative">
+              <MapPin className="absolute left-4 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+              <Input id="address" placeholder="Rue…" className="h-12 rounded-xl bg-card pl-11" {...register('address')} />
+            </div>
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="city">Ville (optionnel)</Label>
+            <Input id="city" placeholder="Casablanca" className="h-12 rounded-xl bg-card" {...register('city')} />
+          </div>
+        </div>
 
-              <div className="grid grid-cols-2 gap-3">
-                <div className="space-y-2">
-                  <Label htmlFor="address">Adresse (optionnel)</Label>
-                  <div className="relative">
-                    <MapPin className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
-                    <Input id="address" placeholder="Rue..." className="pl-10" {...register('address')} />
-                  </div>
-                </div>
-                <div className="space-y-2">
-                  <Label htmlFor="city">Ville (optionnel)</Label>
-                  <Input id="city" placeholder="Casablanca" {...register('city')} />
-                </div>
-              </div>
+        <Button type="submit" disabled={isLoading} className="btn-brand h-12 w-full rounded-xl text-base font-semibold">
+          Créer mon compte
+          <ArrowRight className="ml-2 size-4" />
+        </Button>
+      </form>
 
-              <Button
-                type="submit"
-                className="w-full bg-green-600 hover:bg-green-700 text-white h-11"
-                disabled={isLoading}
-              >
-                {isLoading ? (
-                  <>
-                    <Loader2 className="w-4 h-4 mr-2 animate-spin" />
-                    Création en cours...
-                  </>
-                ) : (
-                  <>
-                    Créer mon compte
-                    <ArrowRight className="w-4 h-4 ml-2" />
-                  </>
-                )}
-              </Button>
-            </form>
-
-            <p className="text-center text-sm text-gray-600 mt-6">
-              Déjà un compte ?{' '}
-              <Link to="/login" className="text-green-600 hover:text-green-700 font-medium hover:underline">
-                Se connecter
-              </Link>
-            </p>
-          </CardContent>
-        </Card>
-      </div>
-    </div>
+      <p className="mt-8 text-center text-sm text-muted-foreground">
+        Déjà un compte ?{' '}
+        <Link to="/login" className="font-semibold text-primary hover:underline">
+          Se connecter
+        </Link>
+      </p>
+    </AuthShell>
   );
 }

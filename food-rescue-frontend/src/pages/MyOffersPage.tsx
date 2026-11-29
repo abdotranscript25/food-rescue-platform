@@ -1,20 +1,38 @@
-import { useState } from 'react';
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { Tag, Plus, Search, CheckCircle2, Ban, Trash2, Pencil } from 'lucide-react';
+import { useMemo, useState } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Ban, CheckCircle2, Pencil, Plus, Search, Tag, Trash2 } from 'lucide-react';
+import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { Card } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
+import ConfirmDialog from '@/components/common/ConfirmDialog';
+import EmptyState from '@/components/common/EmptyState';
+import FilterTabs from '@/components/common/FilterTabs';
+import PageHeader from '@/components/common/PageHeader';
 import OfferCard from '@/components/offers/OfferCard';
 import OfferFormDialog from '@/components/offers/OfferFormDialog';
 import { offerApi } from '@/api/offerApi';
+import { getErrorMessage } from '@/lib/errors';
 import { useAuthStore } from '@/store/authStore';
 import type { OfferWithDetails } from '@/types/offer';
 
+type Filter = 'ALL' | 'LIVE' | 'DRAFT' | 'SOLD_OUT' | 'ENDED';
+
+const GROUPS: Record<Exclude<Filter, 'ALL'>, string[]> = {
+  LIVE: ['AVAILABLE', 'PUBLISHED'],
+  DRAFT: ['DRAFT'],
+  SOLD_OUT: ['SOLD_OUT'],
+  ENDED: ['CANCELLED', 'EXPIRED'],
+};
+
+type Pending = { type: 'cancel' | 'delete'; offer: OfferWithDetails } | null;
+
 export default function MyOffersPage() {
   const [search, setSearch] = useState('');
+  const [filter, setFilter] = useState<Filter>('ALL');
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [selectedOffer, setSelectedOffer] = useState<OfferWithDetails | null>(null);
+  const [pending, setPending] = useState<Pending>(null);
 
   const { id: userAuthId } = useAuthStore();
   const queryClient = useQueryClient();
@@ -29,184 +47,202 @@ export default function MyOffersPage() {
     enabled: !!merchantId,
   });
 
-  // Mutation pour publier une offre (DRAFT -> AVAILABLE)
+  const refresh = () => queryClient.invalidateQueries({ queryKey: ['merchant-offers', merchantId] });
+  const onError = (err: unknown) => toast.error(getErrorMessage(err, "L'opération a échoué."));
+
+  // Publier une offre (DRAFT -> AVAILABLE)
   const publishMutation = useMutation({
     mutationFn: (id: number) => offerApi.publishOffer(id),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['merchant-offers', merchantId] });
+    onSuccess: async () => {
+      toast.success('Offre publiée : elle est visible par les clients.');
+      await refresh();
     },
+    onError,
   });
 
-  // Mutation pour annuler une offre
+  // Annuler une offre
   const cancelMutation = useMutation({
     mutationFn: (id: number) => offerApi.cancelOffer(id),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['merchant-offers', merchantId] });
+    onSuccess: async () => {
+      toast.success('Offre annulée.');
+      setPending(null);
+      await refresh();
+    },
+    onError: (err: unknown) => {
+      setPending(null);
+      onError(err);
     },
   });
 
-  // Mutation pour supprimer définitivement une offre
+  // Supprimer définitivement une offre
   const deleteMutation = useMutation({
     mutationFn: (id: number) => offerApi.deleteOffer(id),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['merchant-offers', merchantId] });
+    onSuccess: async () => {
+      toast.success('Offre supprimée.');
+      setPending(null);
+      await refresh();
+    },
+    onError: (err: unknown) => {
+      setPending(null);
+      onError(err);
     },
   });
 
-  // Filtrage intelligent (recherche sur le nom du produit ou la description)
-  const filtered = offers.filter((o) => {
-    const nameMatch = o.product?.name?.toLowerCase().includes(search.toLowerCase()) ?? false;
-    const titleMatch = o.title?.toLowerCase().includes(search.toLowerCase()) ?? false;
-    const descMatch =
-      (o.product?.description?.toLowerCase().includes(search.toLowerCase()) ?? false) ||
-      (o.description?.toLowerCase().includes(search.toLowerCase()) ?? false);
-    return nameMatch || titleMatch || descMatch;
-  });
+  const searched = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    if (!q) return offers;
+    return offers.filter(
+      (o) =>
+        o.product?.name?.toLowerCase().includes(q) ||
+        o.title?.toLowerCase().includes(q) ||
+        o.product?.description?.toLowerCase().includes(q) ||
+        o.description?.toLowerCase().includes(q)
+    );
+  }, [offers, search]);
+
+  const inGroup = (o: OfferWithDetails, f: Exclude<Filter, 'ALL'>) => GROUPS[f].includes(o.status);
+  const filtered = filter === 'ALL' ? searched : searched.filter((o) => inGroup(o, filter));
+
+  const openCreate = () => {
+    setSelectedOffer(null);
+    setIsDialogOpen(true);
+  };
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-        <div>
-          <h1 className="text-2xl lg:text-3xl font-bold text-gray-900">
-            Mes offres anti-gaspillage
-          </h1>
-          <p className="text-gray-500 mt-1">
-            Gérez vos offres, suivez les stocks et publiez vos réductions
-          </p>
-        </div>
+    <div className="space-y-8">
+      <PageHeader
+        title="Mes offres"
+        description="Publiez vos surplus, suivez les stocks et gérez vos réductions."
+        actions={
+          <Button onClick={openCreate} className="btn-brand h-11 rounded-full px-6 font-semibold">
+            <Plus className="mr-2 size-4" />
+            Nouvelle offre
+          </Button>
+        }
+      />
 
-        <Button
-          onClick={() => {
-            setSelectedOffer(null);
-            setIsDialogOpen(true);
-          }}
-          className="bg-green-600 hover:bg-green-700 gap-2 shadow-sm"
-        >
-          <Plus className="w-4 h-4" />
-          Nouvelle offre
-        </Button>
-      </div>
-
-      <div className="relative max-w-md">
-        <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
-        <Input
-          placeholder="Rechercher par nom de produit..."
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          className="pl-10 bg-white"
+      <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+        <FilterTabs<Filter>
+          value={filter}
+          onChange={setFilter}
+          tabs={[
+            { value: 'ALL', label: 'Toutes', count: searched.length },
+            { value: 'LIVE', label: 'En ligne', count: searched.filter((o) => inGroup(o, 'LIVE')).length },
+            { value: 'DRAFT', label: 'Brouillons', count: searched.filter((o) => inGroup(o, 'DRAFT')).length },
+            { value: 'SOLD_OUT', label: 'Épuisées', count: searched.filter((o) => inGroup(o, 'SOLD_OUT')).length },
+            { value: 'ENDED', label: 'Terminées', count: searched.filter((o) => inGroup(o, 'ENDED')).length },
+          ]}
         />
+        <div className="relative w-full lg:max-w-xs">
+          <Search className="absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+          <Input placeholder="Rechercher une offre…" value={search} onChange={(e) => setSearch(e.target.value)} className="h-11 rounded-full bg-card pl-10" />
+        </div>
       </div>
 
       {isLoading && (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
-          {Array.from({ length: 6 }).map((_, i) => (
-            <Card key={i} className="p-4 space-y-3">
-              <Skeleton className="h-40 w-full rounded-xl" />
-              <Skeleton className="h-4 w-3/4" />
-              <Skeleton className="h-3 w-1/2" />
-            </Card>
-          ))}
-        </div>
-      )}
-
-      {!isLoading && offers.length === 0 && (
-        <Card className="p-16 text-center border-dashed bg-white shadow-sm">
-          <Tag className="w-16 h-16 text-gray-300 mx-auto mb-4" />
-          <h3 className="text-lg font-semibold text-gray-900 mb-1">
-            Aucune offre pour le moment
-          </h3>
-          <p className="text-sm text-gray-500 mb-6 max-w-md mx-auto">
-            Commencez par créer votre première offre à partir de votre catalogue de produits enregistrés.
-          </p>
-          <Button
-            onClick={() => {
-              setSelectedOffer(null);
-              setIsDialogOpen(true);
-            }}
-            className="bg-green-600 hover:bg-green-700 gap-2"
-          >
-            <Plus className="w-4 h-4" />
-            Créer ma première offre
-          </Button>
-        </Card>
-      )}
-
-      {!isLoading && filtered.length > 0 && (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
-          {filtered.map((offer) => (
-            <div key={offer.id} className="flex flex-col justify-between bg-white rounded-2xl border border-gray-100 shadow-sm p-3 hover:shadow-md transition-shadow">
-              <OfferCard offer={offer} />
-
-              <div className="flex items-center gap-1.5 mt-4 pt-3 border-t border-gray-100">
-                {offer.status === 'DRAFT' && (
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    className="flex-1 text-blue-600 border-blue-200 hover:bg-blue-50 gap-1 text-xs px-2"
-                    onClick={() => publishMutation.mutate(offer.id)}
-                    disabled={publishMutation.isPending}
-                  >
-                    <CheckCircle2 className="w-3.5 h-3.5" />
-                    Publier
-                  </Button>
-                )}
-
-                {offer.status !== 'CANCELLED' && (
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    className="flex-1 text-red-600 border-red-200 hover:bg-red-50 gap-1 text-xs px-2"
-                    onClick={() => cancelMutation.mutate(offer.id)}
-                    disabled={cancelMutation.isPending}
-                  >
-                    <Ban className="w-3.5 h-3.5" />
-                    Annuler
-                  </Button>
-                )}
-
-                {offer.status === 'CANCELLED' && (
-                  <span className="flex-1 text-center text-xs font-medium text-gray-400 py-1.5 bg-gray-50 rounded-lg">
-                    Annulée
-                  </span>
-                )}
-
-                <Button
-                  size="sm"
-                  variant="outline"
-                  className="text-gray-600 border-gray-200 hover:bg-gray-50 px-2"
-                  onClick={() => {
-                    setSelectedOffer(offer);
-                    setIsDialogOpen(true);
-                  }}
-                  title="Modifier l'offre"
-                >
-                  <Pencil className="w-3.5 h-3.5" />
-                </Button>
-
-                <Button
-                  size="sm"
-                  variant="outline"
-                  className="text-gray-500 border-gray-200 hover:bg-red-50 hover:text-red-600 hover:border-red-200 px-2"
-                  onClick={() => {
-                    if (window.confirm("Voulez-vous vraiment supprimer cette offre ?")) {
-                      deleteMutation.mutate(offer.id);
-                    }
-                  }}
-                  disabled={deleteMutation.isPending}
-                  title="Supprimer l'offre"
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
-                </Button>
+        <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 xl:grid-cols-3">
+          {Array.from({ length: 3 }).map((_, i) => (
+            <div key={i} className="surface overflow-hidden">
+              <Skeleton className="aspect-[4/3] w-full rounded-none" />
+              <div className="space-y-3 p-4">
+                <Skeleton className="h-5 w-3/4" />
+                <Skeleton className="h-7 w-1/2" />
               </div>
             </div>
           ))}
         </div>
       )}
 
-      <OfferFormDialog
-        open={isDialogOpen}
-        onOpenChange={setIsDialogOpen}
-        offerToEdit={selectedOffer}
+      {!isLoading && offers.length === 0 && (
+        <EmptyState
+          icon={Tag}
+          title="Aucune offre pour le moment"
+          description="Commencez par créer votre première offre à partir de votre catalogue de produits."
+          action={
+            <Button onClick={openCreate} className="btn-brand rounded-full px-6">
+              <Plus className="mr-2 size-4" />
+              Créer ma première offre
+            </Button>
+          }
+        />
+      )}
+
+      {!isLoading && offers.length > 0 && filtered.length === 0 && (
+        <EmptyState icon={Search} title="Aucune offre ne correspond" description="Essayez un autre filtre ou une autre recherche." />
+      )}
+
+      {!isLoading && filtered.length > 0 && (
+        <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 xl:grid-cols-3">
+          {filtered.map((offer, i) => (
+            <OfferCard
+              key={offer.id}
+              offer={offer}
+              index={i}
+              showStatus
+              footer={
+                <div className="flex items-center gap-2">
+                  {offer.status === 'DRAFT' && (
+                    <Button size="sm" className="btn-brand flex-1 rounded-full" onClick={() => publishMutation.mutate(offer.id)} disabled={publishMutation.isPending}>
+                      <CheckCircle2 className="mr-1.5 size-3.5" />
+                      Publier
+                    </Button>
+                  )}
+                  {offer.status !== 'CANCELLED' && offer.status !== 'DRAFT' && (
+                    <Button size="sm" variant="outline" className="flex-1 rounded-full text-destructive hover:bg-destructive/10 hover:text-destructive" onClick={() => setPending({ type: 'cancel', offer })}>
+                      <Ban className="mr-1.5 size-3.5" />
+                      Annuler
+                    </Button>
+                  )}
+                  {offer.status === 'CANCELLED' && <span className="flex-1 text-center text-xs font-medium text-muted-foreground">Offre annulée</span>}
+                  <Button
+                    size="icon"
+                    variant="outline"
+                    className="size-9 rounded-full"
+                    onClick={() => {
+                      setSelectedOffer(offer);
+                      setIsDialogOpen(true);
+                    }}
+                    title="Modifier l'offre"
+                    aria-label="Modifier l'offre"
+                  >
+                    <Pencil className="size-3.5" />
+                  </Button>
+                  <Button
+                    size="icon"
+                    variant="outline"
+                    className="size-9 rounded-full hover:border-destructive/40 hover:bg-destructive/10 hover:text-destructive"
+                    onClick={() => setPending({ type: 'delete', offer })}
+                    title="Supprimer l'offre"
+                    aria-label="Supprimer l'offre"
+                  >
+                    <Trash2 className="size-3.5" />
+                  </Button>
+                </div>
+              }
+            />
+          ))}
+        </div>
+      )}
+
+      <OfferFormDialog open={isDialogOpen} onOpenChange={setIsDialogOpen} offerToEdit={selectedOffer} />
+
+      <ConfirmDialog
+        open={pending !== null}
+        onOpenChange={(open) => !open && setPending(null)}
+        title={pending?.type === 'delete' ? 'Supprimer cette offre ?' : 'Annuler cette offre ?'}
+        description={
+          pending?.type === 'delete'
+            ? 'L\'offre sera supprimée définitivement. Les réservations déjà faites ne sont pas affectées.'
+            : 'L\'offre ne sera plus visible par les clients.'
+        }
+        confirmLabel={pending?.type === 'delete' ? 'Supprimer' : "Annuler l'offre"}
+        destructive
+        loading={cancelMutation.isPending || deleteMutation.isPending}
+        onConfirm={() => {
+          if (!pending) return;
+          if (pending.type === 'delete') deleteMutation.mutate(pending.offer.id);
+          else cancelMutation.mutate(pending.offer.id);
+        }}
       />
     </div>
   );

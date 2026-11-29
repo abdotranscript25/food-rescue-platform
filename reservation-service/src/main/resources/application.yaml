@@ -21,6 +21,16 @@ spring:
     show-sql: true
     open-in-view: false
 
+  # ⬇️ AJOUT : délais maximum des appels Feign (évite qu'un service lent bloque toutes les réservations)
+  cloud:
+    openfeign:
+      client:
+        config:
+          default:
+            connectTimeout: 5000   # 5 secondes pour établir la connexion
+            readTimeout: 30000     # 30 secondes pour obtenir la réponse
+  # ----------------------------------
+
 eureka:
   client:
     service-url:
@@ -29,3 +39,23 @@ eureka:
 jwt:
   secret: ${JWT_SECRET:MaCleSecreteParDefautPourLeDeveloppementLocalQuiDoitFaireAuMoins256BitsDeLongueur}
   expiration: 86400000  # 24 heures en millisecondes
+
+# ⬇️ AJOUT : paiement obligatoire avant confirmation d'une réservation.
+# false (défaut) = comportement actuel (réservation « CONFIRMED » dès sa création).
+# true = réservation « PENDING » jusqu'au paiement, annulée automatiquement si elle n'est pas payée.
+# À activer avec la variable d'environnement RESERVATION_PAYMENT_PENDING_ENABLED=true
+reservation:
+  payment:
+    pending-enabled: ${RESERVATION_PAYMENT_PENDING_ENABLED:false}
+    pending-timeout-minutes: 40   # doit rester supérieur à la durée de la session Stripe (35 min)
+    cleanup-interval-ms: 60000    # passage de l'annulation automatique toutes les 60 secondes
+
+# ⬇️ AJOUT POUR PROMETHEUS ⬇️
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus
+  metrics:
+    tags:
+      application: ${spring.application.name}

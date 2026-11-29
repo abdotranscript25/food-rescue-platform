@@ -48,6 +48,12 @@ spring:
           predicates:
             - Path=/api/payments/**
 
+        # AJOUT : Route pour le service de livraison
+        - id: delivery-service-route
+          uri: lb://delivery-service
+          predicates:
+            - Path=/api/deliveries/**
+
         - id: user-service
           uri: lb://USER-SERVICE
           predicates:
@@ -72,3 +78,13 @@ eureka:
   client:
     service-url:
       defaultZone: http://localhost:8761/eureka/
+
+# ⬇️ AJOUT POUR PROMETHEUS ⬇️
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus
+  metrics:
+    tags:
+      application: ${spring.application.name}

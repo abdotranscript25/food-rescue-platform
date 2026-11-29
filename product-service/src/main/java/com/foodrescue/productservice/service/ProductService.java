@@ -5,7 +5,9 @@ import com.foodrescue.productservice.dto.ProductResponse;
 import com.foodrescue.productservice.entity.Product;
 import com.foodrescue.productservice.repository.ProductRepository;
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpStatus; // ⬅️ AJOUT
 import org.springframework.stereotype.Service;
+import org.springframework.web.server.ResponseStatusException; // ⬅️ AJOUT
 
 import java.util.List;
 
@@ -44,7 +46,7 @@ public class ProductService {
 
     public ProductResponse getProductById(Long id) {
         Product product = productRepository.findById(id)
-                .orElseThrow(() -> new RuntimeException("Produit introuvable avec l'ID: " + id));
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Produit introuvable avec l'ID: " + id)); // ⬅️ MODIFIÉ : 404 au lieu de 500
         return mapToResponse(product);
     }
 
@@ -54,9 +56,12 @@ public class ProductService {
                 .toList();
     }
 
-    public ProductResponse updateProduct(Long id, ProductRequest request) {
+    // ⬇️ MODIFIÉ : callerId / admin permettent de vérifier que le produit appartient bien au marchand connecté
+    public ProductResponse updateProduct(Long id, ProductRequest request, String callerId, boolean admin) {
         Product product = productRepository.findById(id)
-                .orElseThrow(() -> new RuntimeException("Produit introuvable avec l'ID: " + id));
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Produit introuvable avec l'ID: " + id));
+
+        assertOwnerOrAdmin(product, callerId, admin);
 
         if (request.getName() != null) product.setName(request.getName());
         if (request.getCategory() != null) product.setCategory(request.getCategory());
@@ -64,17 +69,30 @@ public class ProductService {
         if (request.getImageUrl() != null) product.setImageUrl(request.getImageUrl());
         if (request.getAllergens() != null) product.setAllergens(request.getAllergens());
         if (request.getIsPerishable() != null) product.setIsPerishable(request.getIsPerishable());
-        if (request.getMerchantId() != null) product.setMerchantId(request.getMerchantId());
+        // ⬇️ MODIFIÉ : seul un admin peut changer le propriétaire d'un produit
+        if (admin && request.getMerchantId() != null) product.setMerchantId(request.getMerchantId());
 
         Product updated = productRepository.save(product);
         return mapToResponse(updated);
     }
 
-    public void deleteProduct(Long id) {
-        if (!productRepository.existsById(id)) {
-            throw new RuntimeException("Produit introuvable avec l'ID: " + id);
-        }
+    public void deleteProduct(Long id, String callerId, boolean admin) {
+        Product product = productRepository.findById(id)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Produit introuvable avec l'ID: " + id));
+
+        assertOwnerOrAdmin(product, callerId, admin);
+
         productRepository.deleteById(id);
+    }
+
+    // ⬇️ AJOUT : un marchand ne modifie / supprime que ses propres produits
+    private void assertOwnerOrAdmin(Product product, String callerId, boolean admin) {
+        if (admin) {
+            return;
+        }
+        if (callerId == null || !callerId.equals(product.getMerchantId())) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Ce produit ne vous appartient pas.");
+        }
     }
 
     private ProductResponse mapToResponse(Product product) {

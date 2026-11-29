@@ -12,6 +12,7 @@ import org.springframework.stereotype.Service;
 import javax.crypto.SecretKey;
 import java.util.Date;
 import java.util.HashMap;
+import java.util.List; // ⬅️ AJOUT
 import java.util.Map;
 import java.util.function.Function;
 
@@ -58,6 +59,19 @@ public class JwtService {
                 .signWith(getSignInKey())
                 .compact();
     }
+
+    // ⬇️ AJOUT : jeton interne (ROLE_SYSTEM, valable 1 minute) pour les appels de service à service (ex : création du profil dans user-service)
+    public String generateSystemToken() {
+        return Jwts.builder()
+                .subject("system-auth-service")
+                .claim("userId", "system")
+                .claim("roles", List.of("ROLE_SYSTEM"))
+                .issuedAt(new Date())
+                .expiration(new Date(System.currentTimeMillis() + 60000))
+                .signWith(getSignInKey())
+                .compact();
+    }
+    // ----------------------------------
 
     public boolean isPartialToken(String token) {
         try {

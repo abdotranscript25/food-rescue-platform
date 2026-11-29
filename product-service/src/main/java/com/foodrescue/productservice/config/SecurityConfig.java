@@ -32,7 +32,7 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.PUT, "/api/products/**").hasAnyAuthority("ROLE_MERCHANT", "MERCHANT", "ROLE_ADMIN", "ADMIN")
                         .requestMatchers(HttpMethod.DELETE, "/api/products/**").hasAnyAuthority("ROLE_MERCHANT", "MERCHANT", "ROLE_ADMIN", "ADMIN")
 
-                        // 3. Actuator
+                        // 3. Actuator (déjà présent et parfait pour Prometheus)
                         .requestMatchers("/actuator/**").permitAll()
 
                         // 4. Tout le reste nécessite un token

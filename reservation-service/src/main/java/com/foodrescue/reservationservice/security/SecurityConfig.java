@@ -24,23 +24,27 @@ public class SecurityConfig {
                 .csrf(AbstractHttpConfigurer::disable)
                 .authorizeHttpRequests(auth -> auth
                         // ⬇️ AJOUT IMPORTANT POUR STRIPE ⬇️
-                        // On autorise le webhook (via payment-service) à confirmer la réservation sans JWT
-                        .requestMatchers(HttpMethod.PUT, "/api/reservations/*/confirm").permitAll()
+                        // Le webhook (via payment-service) confirme la réservation.
+                        // ⬇️ MODIFIÉ : plus d'accès anonyme. Le payment-service envoie un jeton système (ROLE_SYSTEM), même depuis le webhook Stripe.
+                        .requestMatchers(HttpMethod.PUT, "/api/reservations/*/confirm").hasAuthority("ROLE_SYSTEM")
 
                         // CORRECTION : ROLE_USER → ROLE_CONSUMER
                         .requestMatchers(HttpMethod.POST, "/api/reservations/**")
                         .hasAnyAuthority("ROLE_CONSUMER", "ROLE_MERCHANT", "ROLE_ADMIN")
 
+                        // ⬇️ AJOUT : ROLE_SYSTEM permet au payment-service de lire
                         .requestMatchers(HttpMethod.GET, "/api/reservations/**")
-                        .hasAnyAuthority("ROLE_CONSUMER", "ROLE_MERCHANT", "ROLE_ADMIN")
+                        .hasAnyAuthority("ROLE_SYSTEM", "ROLE_CONSUMER", "ROLE_MERCHANT", "ROLE_ADMIN")
 
+                        // ⬇️ MODIFIÉ : ROLE_DRIVER permet au livreur de clôturer la livraison
+                        // ⬇️ AJOUT : ROLE_SYSTEM permet au payment-service d'annuler une réservation dont la session de paiement a expiré
                         .requestMatchers(HttpMethod.PUT, "/api/reservations/**")
-                        .hasAnyAuthority("ROLE_CONSUMER", "ROLE_MERCHANT", "ROLE_ADMIN")
+                        .hasAnyAuthority("ROLE_SYSTEM", "ROLE_DRIVER", "ROLE_CONSUMER", "ROLE_MERCHANT", "ROLE_ADMIN")
 
                         .requestMatchers(HttpMethod.DELETE, "/api/reservations/**")
                         .hasAuthority("ROLE_ADMIN")
 
-                        // Actuator
+                        // Actuator (déjà présent et parfait pour Prometheus)
                         .requestMatchers("/actuator/**").permitAll()
 
                         // Tout le reste

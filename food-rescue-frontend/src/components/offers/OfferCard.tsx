@@ -1,106 +1,112 @@
+import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
-import { MapPin, Clock } from 'lucide-react';
-import { Badge } from '@/components/ui/badge';
-import { Card } from '@/components/ui/card';
-import type { OfferWithDetails } from '@/types/offer';
+import { Clock, MapPin, UtensilsCrossed } from 'lucide-react';
+import StatusBadge from '@/components/common/StatusBadge';
+import { formatMAD, resolveImageUrl, timeUntil } from '@/lib/format';
+import { stagger } from '@/lib/motion';
 import { cn } from '@/lib/utils';
+import type { OfferWithDetails } from '@/types/offer';
 
 interface OfferCardProps {
   offer: OfferWithDetails;
+  footer?: ReactNode; // zone d'actions (gestion marchand) affichée sous la carte, hors du lien
+  index?: number; // rang dans la liste, pour l'apparition échelonnée
+  showStatus?: boolean;
 }
 
-export default function OfferCard({ offer }: OfferCardProps) {
+export default function OfferCard({ offer, footer, index = 0, showStatus = false }: OfferCardProps) {
   const discount =
     offer.originalPrice > 0
-      ? Math.round(
-          ((offer.originalPrice - offer.discountedPrice) / offer.originalPrice) * 100
-        )
+      ? Math.round(((offer.originalPrice - offer.discountedPrice) / offer.originalPrice) * 100)
       : 0;
 
-  const expiresIn = getExpiresIn(offer.expiresAt);
+  const time = timeUntil(offer.expiresAt);
+  const image = resolveImageUrl(offer.product?.imageUrl ?? offer.imageUrl);
+  const stockRatio = offer.quantity > 0 ? Math.max(0, Math.min(1, offer.remainingQuantity / offer.quantity)) : 0;
+  const lowStock = offer.remainingQuantity > 0 && offer.remainingQuantity <= 3;
+  const unavailable = time.expired || offer.remainingQuantity <= 0;
 
   return (
-    <Link to={`/offers/${offer.id}`}>
-      <Card className="overflow-hidden hover:shadow-lg transition-all duration-200 hover:-translate-y-1 cursor-pointer h-full">
-        <div className="relative aspect-video bg-gray-100 overflow-hidden">
-          {offer.product?.imageUrl ? (
+    <article className="surface surface-lift reveal group flex h-full flex-col overflow-hidden" style={stagger(index)}>
+      <Link to={`/offers/${offer.id}`} className="flex flex-1 flex-col">
+        <div className="relative aspect-[4/3] overflow-hidden bg-muted">
+          {image ? (
             <img
-              src={offer.product.imageUrl}
-              alt={offer.product.name}
-              className="w-full h-full object-cover"
+              src={image}
+              alt={offer.product?.name ?? offer.title ?? 'Offre'}
               loading="lazy"
+              className={cn('size-full object-cover transition-transform duration-500 group-hover:scale-105', unavailable && 'grayscale')}
             />
           ) : (
-            <div className="w-full h-full flex items-center justify-center text-gray-300">
-              <span className="text-4xl">🍽️</span>
+            <div className="grid size-full place-items-center bg-gradient-to-br from-accent to-mint text-primary/60">
+              <UtensilsCrossed className="size-10" />
             </div>
           )}
+          <div className="absolute inset-x-0 bottom-0 h-1/3 bg-gradient-to-t from-black/35 to-transparent" />
 
-          {discount > 0 && (
-            <Badge className="absolute top-2 left-2 bg-red-500 hover:bg-red-500 text-white font-semibold">
+          {discount > 0 && !unavailable && (
+            <span className="absolute left-3 top-3 rounded-full bg-gradient-to-br from-citrus to-[oklch(0.62_0.2_38)] px-3 py-1 font-display text-sm font-bold text-white shadow-lg">
               -{discount}%
-            </Badge>
+            </span>
           )}
-
-          {offer.remainingQuantity <= 3 && offer.remainingQuantity > 0 && (
-            <Badge className="absolute top-2 right-2 bg-orange-500 hover:bg-orange-500 text-white">
+          {lowStock && !unavailable && (
+            <span className="absolute right-3 top-3 rounded-full bg-black/55 px-2.5 py-1 text-xs font-semibold text-white backdrop-blur">
               Plus que {offer.remainingQuantity}
-            </Badge>
+            </span>
+          )}
+          {unavailable && (
+            <span className="absolute inset-0 grid place-items-center bg-black/45 font-display text-lg font-bold text-white">
+              {time.expired ? 'Expirée' : 'Épuisée'}
+            </span>
           )}
         </div>
 
-        <div className="p-4 space-y-3">
-          <div>
-            <p className="text-xs text-green-600 font-medium uppercase">
-              {offer.product?.category ?? 'Sans catégorie'}
-            </p>
-            <h3 className="font-semibold text-gray-900 line-clamp-1">
+        <div className="flex flex-1 flex-col gap-3 p-4">
+          <div className="space-y-1">
+            <div className="flex items-center justify-between gap-2">
+              <p className="truncate text-xs font-semibold text-primary">{offer.product?.category ?? 'Anti-gaspillage'}</p>
+              {showStatus && <StatusBadge kind="offer" status={offer.status} />}
+            </div>
+            <h3 className="line-clamp-1 font-display text-lg font-semibold">
               {offer.product?.name ?? offer.title ?? 'Offre sans titre'}
             </h3>
-          </div>
-
-          {offer.merchant && (
-            <p className="text-xs text-gray-500 flex items-center gap-1">
-              <MapPin className="w-3 h-3" />
-              {offer.merchant.firstName} {offer.merchant.lastName}
-              {offer.merchant.city && ` · ${offer.merchant.city}`}
-            </p>
-          )}
-
-          <div className="flex items-baseline gap-2">
-            <span className="text-xl font-bold text-green-600">
-              {offer.discountedPrice.toFixed(2)} MAD
-            </span>
-            <span className="text-sm text-gray-400 line-through">
-              {offer.originalPrice.toFixed(2)} MAD
-            </span>
-          </div>
-
-          <div
-            className={cn(
-              'flex items-center gap-1 text-xs',
-              expiresIn.urgent ? 'text-red-500 font-medium' : 'text-gray-500'
+            {offer.merchant && (
+              <p className="flex items-center gap-1 text-xs text-muted-foreground">
+                <MapPin className="size-3 shrink-0" />
+                <span className="truncate">
+                  {offer.merchant.firstName} {offer.merchant.lastName}
+                  {offer.merchant.city ? `, ${offer.merchant.city}` : ''}
+                </span>
+              </p>
             )}
-          >
-            <Clock className="w-3 h-3" />
-            {expiresIn.label}
+          </div>
+
+          <div className="mt-auto space-y-2.5">
+            <div className="flex items-baseline gap-2">
+              <span className="font-display text-2xl font-bold text-primary">{formatMAD(offer.discountedPrice)}</span>
+              {offer.originalPrice > offer.discountedPrice && (
+                <span className="text-sm text-muted-foreground line-through">{formatMAD(offer.originalPrice)}</span>
+              )}
+            </div>
+
+            <div className="h-1.5 overflow-hidden rounded-full bg-muted" title={`${offer.remainingQuantity} sur ${offer.quantity} restants`}>
+              <div
+                className={cn('h-full rounded-full transition-[width] duration-700', lowStock ? 'bg-citrus' : 'bg-primary')}
+                style={{ width: `${stockRatio * 100}%` }}
+              />
+            </div>
+
+            <p className={cn('flex items-center gap-1.5 text-xs', time.urgent ? 'font-semibold text-citrus' : 'text-muted-foreground')}>
+              <Clock className="size-3.5" />
+              {time.label}
+              <span className="ml-auto text-muted-foreground">
+                {offer.remainingQuantity}/{offer.quantity} restants
+              </span>
+            </p>
           </div>
         </div>
-      </Card>
-    </Link>
+      </Link>
+      {footer && <div className="border-t p-3">{footer}</div>}
+    </article>
   );
-}
-
-function getExpiresIn(expiresAt: string): { label: string; urgent: boolean } {
-  const now = new Date().getTime();
-  const exp = new Date(expiresAt).getTime();
-  const diffMs = exp - now;
-  const diffHours = Math.floor(diffMs / (1000 * 60 * 60));
-  const diffDays = Math.floor(diffHours / 24);
-
-  if (diffMs < 0) return { label: 'Expiré', urgent: true };
-  if (diffHours < 24)
-    return { label: `Expire dans ${diffHours}h`, urgent: true };
-  if (diffDays < 7) return { label: `Expire dans ${diffDays}j`, urgent: false };
-  return { label: `Expire le ${new Date(expiresAt).toLocaleDateString('fr-FR')}`, urgent: false };
 }

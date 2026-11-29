@@ -6,8 +6,18 @@ import type {
   MfaValidateRequest,
   MfaVerifyRequest,
   RegisterRequest,
-  User, // Assurez-vous d'importer le type User si vous l'avez dans vos types
 } from '@/types/auth';
+
+export interface CurrentUser {
+  id: string;
+  firstName: string;
+  lastName: string;
+  email: string;
+  phone?: string | null;
+  role: string;
+  status?: string;
+  mfaEnabled: boolean;
+}
 
 export const authApi = {
   register: async (data: RegisterRequest): Promise<AuthResponse> => {
@@ -18,6 +28,11 @@ export const authApi = {
   login: async (data: LoginRequest): Promise<AuthResponse> => {
     const response = await axiosClient.post<AuthResponse>('/api/auth/login', data);
     return response.data;
+  },
+
+  // ⬇️ AJOUT : déconnexion réelle (le serveur expire le cookie HttpOnly)
+  logout: async (): Promise<void> => {
+    await axiosClient.post('/api/auth/logout');
   },
 
   mfaValidate: async (data: MfaValidateRequest): Promise<AuthResponse> => {
@@ -34,9 +49,9 @@ export const authApi = {
     await axiosClient.post('/api/auth/mfa/verify', data);
   },
 
-  // AJOUT : Récupérer le profil/état de l'utilisateur connecté (incluant mfaEnabled)
-  getCurrentUser: async (): Promise<any> => {
-    const response = await axiosClient.get('/api/auth/me'); // Ajustez l'endpoint selon votre route backend exacte (ex: /api/users/me ou /api/auth/me)
+  // Profil / état de l'utilisateur connecté (incluant mfaEnabled). Sert aussi à vérifier que la session est toujours valide.
+  getCurrentUser: async (): Promise<CurrentUser> => {
+    const response = await axiosClient.get<CurrentUser>('/api/auth/me');
     return response.data;
   },
 };

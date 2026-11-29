@@ -22,11 +22,18 @@ export const reservationApi = {
     return data;
   },
 
+  // ⬇️ AJOUT : Estimation des frais de livraison
+  estimateDeliveryFee: async (offerId: number, consumerId: string): Promise<number> => {
+    const { data } = await axiosClient.get<number>(`/api/reservations/estimate-delivery-fee?offerId=${offerId}&consumerId=${consumerId}`);
+    return data;
+  },
+
   createReservation: async (reservation: ReservationRequest): Promise<Reservation> => {
     const { data } = await axiosClient.post<Reservation>('/api/reservations', {
       offerId: reservation.offerId,
       quantity: reservation.quantity,
-      consumerId: reservation.consumerId
+      consumerId: reservation.consumerId,
+      deliveryType: reservation.deliveryType // ⬅️ AJOUT
     });
     return data;
   },

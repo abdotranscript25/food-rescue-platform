@@ -5,6 +5,7 @@ import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j; // ⬅️ AJOUT : journaux à la place de System.out / printStackTrace
 import org.springframework.lang.NonNull;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
@@ -16,6 +17,7 @@ import org.springframework.web.filter.OncePerRequestFilter;
 import java.io.IOException;
 import java.util.List;
 
+@Slf4j // ⬅️ AJOUT
 @Component
 @RequiredArgsConstructor
 public class JwtAuthenticationFilter extends OncePerRequestFilter {
@@ -30,10 +32,11 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
     ) throws ServletException, IOException {
 
         final String authHeader = request.getHeader("Authorization");
-        System.out.println("DEBUG - Auth Header reçu : " + authHeader);
+        // ⬇️ MODIFIÉ : le contenu du header (le JWT) n'est plus jamais écrit dans les logs
+        log.debug("Header Authorization présent : {}", authHeader != null);
 
         if (authHeader == null || !authHeader.startsWith("Bearer ")) {
-            System.out.println("DEBUG - Pas de header Authorization ou format invalide.");
+            log.debug("Pas de header Authorization ou format invalide.");
             filterChain.doFilter(request, response);
             return;
         }
@@ -43,7 +46,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         try {
             final String userEmail = jwtService.extractUsername(jwt);
             final List<SimpleGrantedAuthority> authorities = jwtService.extractAuthorities(jwt);
-            System.out.println("DEBUG - Email extrait : " + userEmail + " | Autorités : " + authorities);
+            log.debug("Email extrait : {} | Autorités : {}", userEmail, authorities);
 
             if (userEmail != null && SecurityContextHolder.getContext().getAuthentication() == null
                     && !jwtService.isTokenExpired(jwt)) {
@@ -55,11 +58,10 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                 );
                 authToken.setDetails(new WebAuthenticationDetailsSource().buildDetails(request));
                 SecurityContextHolder.getContext().setAuthentication(authToken);
-                System.out.println("DEBUG - Utilisateur authentifié avec succès dans le SecurityContext !");
+                log.debug("Utilisateur authentifié avec succès dans le SecurityContext !");
             }
         } catch (Exception e) {
-            System.err.println("DEBUG - Erreur JWT : " + e.getMessage());
-            e.printStackTrace();
+            log.warn("Erreur JWT : {}", e.getMessage()); // ⬅️ MODIFIÉ : plus de printStackTrace
         }
 
         filterChain.doFilter(request, response);

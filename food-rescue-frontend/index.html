@@ -1,13 +1,44 @@
 <!doctype html>
-<html lang="en">
-  <head>
-    <meta charset="UTF-8" />
-    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>food-rescue-frontend</title>
-  </head>
-  <body>
-    <div id="root"></div>
-    <script type="module" src="/src/main.tsx"></script>
-  </body>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#14532d" />
+  <meta name="description" content="Food Rescue : sauvez des paniers anti-gaspillage près de chez vous." />
+  <title>Food Rescue — Sauvons les surplus alimentaires</title>
+  <style>
+    /* Écran de démarrage affiché avant le chargement de React (même animation que <BrandLoader />) */
+    html { background: #f4faf6; }
+    @media (prefers-color-scheme: dark) { html { background: #0d1a14; } }
+    .boot { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; font-family: system-ui, sans-serif; color: #0f2a1d; }
+    @media (prefers-color-scheme: dark) { .boot { color: #eaf6ee; } }
+    .boot-glow { position: absolute; width: 220px; height: 220px; border-radius: 50%; background: radial-gradient(circle, rgba(34,197,94,.35), transparent 70%); animation: boot-glow 2.6s ease-in-out infinite; }
+    .boot-mark { position: relative; width: 64px; height: 64px; border-radius: 18px; border: 2px solid rgba(22,163,74,.7); display: grid; place-items: center; background: rgba(255,255,255,.55); }
+    .boot-mark svg { width: 34px; height: 34px; stroke: #16a34a; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 1; stroke-dashoffset: 1; animation: boot-draw 1.6s ease-in-out infinite alternate; }
+    .boot-name { position: relative; margin-top: 20px; font-weight: 800; font-size: 18px; letter-spacing: -.02em; }
+    .boot-name b { color: #16a34a; }
+    .boot-bar { position: relative; margin-top: 8px; width: 76px; height: 3px; border-radius: 3px; background: rgba(22,163,74,.18); overflow: hidden; }
+    .boot-bar::after { content: ""; position: absolute; inset: 0; width: 45%; background: #16a34a; border-radius: 3px; animation: boot-bar 1.2s ease-in-out infinite; }
+    @keyframes boot-glow { 0%,100% { transform: scale(.85); opacity: .6; } 50% { transform: scale(1.1); opacity: 1; } }
+    @keyframes boot-draw { to { stroke-dashoffset: 0; } }
+    @keyframes boot-bar { 0% { transform: translateX(-100%); } 100% { transform: translateX(230%); } }
+  </style>
+</head>
+<body>
+<div id="root">
+  <div class="boot" role="status" aria-label="Chargement">
+    <div class="boot-glow"></div>
+    <div class="boot-mark">
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <path pathLength="1" d="M11 20A7 7 0 0 1 9.8 6.1C15.5 5 17 4.48 19 2c1 2 2 4.18 2 8 0 5.5-4.78 10-10 10Z" />
+        <path pathLength="1" d="M2 21c0-3 1.85-5.36 5.08-6C9.5 14.52 12 13 13 12" />
+      </svg>
+    </div>
+    <div class="boot-name">Food <b>Rescue</b></div>
+    <div class="boot-bar"></div>
+  </div>
+</div>
+<script type="module" src="/src/main.tsx"></script>
+</body>
 </html>

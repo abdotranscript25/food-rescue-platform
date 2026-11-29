@@ -1,476 +1,391 @@
-import { useState, useEffect } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
-  ShoppingBag,
-  CalendarCheck,
-  TrendingUp,
-  ArrowRight,
-  Sparkles,
-  ShieldCheck,
-  DollarSign,
-  Loader2,
-  PieChart,
   Activity,
-  Store // 👈 Icône ajoutée pour les commerçants
+  ArrowRight,
+  CalendarCheck,
+  MapPin,
+  Package,
+  Power,
+  PowerOff,
+  ShieldCheck,
+  ShoppingBag,
+  Store,
+  Tag,
+  Truck,
 } from 'lucide-react';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
-import { Badge } from '@/components/ui/badge';
-import { useAuthStore } from '@/store/authStore';
+import { Skeleton } from '@/components/ui/skeleton';
+import { LeafSpinner } from '@/components/brand/BrandLoader';
+import AnimatedNumber from '@/components/common/AnimatedNumber';
 import { offerApi } from '@/api/offerApi';
 import { reservationApi } from '@/api/reservationApi';
 import { reviewApi } from '@/api/reviewApi';
+import { deliveryApi } from '@/api/deliveryApi';
+import { userApi } from '@/api/userApi';
+import { DeliveryStatus } from '@/types/delivery';
+import { getErrorMessage } from '@/lib/errors';
+import { formatMAD } from '@/lib/format';
+import { hasRole } from '@/lib/roles';
+import { cn } from '@/lib/utils';
+import { useAuthStore } from '@/store/authStore';
 
-function getStoredAuthData() {
-  try {
-    const storedAuth = localStorage.getItem('food-rescue-auth');
-    if (storedAuth) {
-      const parsed = JSON.parse(storedAuth);
-      return parsed?.state || {};
-    }
-  } catch (e) {
-    return {};
-  }
-  return {};
+interface DashboardData {
+  primary: number; // kg sauvés (client/commerçant) ou courses effectuées (livreur)
+  active: number;
+  counts: { completed: number; active: number; pending: number; cancelled: number; total: number };
+  money: number; // économies (client), revenus (commerçant) ou gains (livreur)
+  rating: number | null;
+}
+
+const EMPTY: DashboardData = { primary: 0, active: 0, counts: { completed: 0, active: 0, pending: 0, cancelled: 0, total: 0 }, money: 0, rating: null };
+const KG_PER_PORTION = 0.5; // estimation utilisée pour l'impact écologique
+
+function Ring({ value, className }: { value: number; className?: string }) {
+  const pct = Math.max(0, Math.min(100, value));
+  const r = 42;
+  const c = 2 * Math.PI * r;
+  return (
+    <svg viewBox="0 0 100 100" className={cn('size-28 -rotate-90', className)} aria-hidden>
+      <circle cx="50" cy="50" r={r} fill="none" strokeWidth="9" className="stroke-white/20" />
+      <circle
+        cx="50"
+        cy="50"
+        r={r}
+        fill="none"
+        strokeWidth="9"
+        strokeLinecap="round"
+        className="stroke-lime transition-[stroke-dashoffset] duration-1000"
+        strokeDasharray={c}
+        strokeDashoffset={c - (c * pct) / 100}
+      />
+    </svg>
+  );
 }
 
 export default function DashboardPage() {
-  const authState = useAuthStore();
-  const storedData = getStoredAuthData();
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  const { id, role, firstName, mfaEnabled } = useAuthStore();
+  const userId = id ? String(id) : null;
 
-  const rawId = authState.id || storedData.id;
-  const userId = rawId ? String(rawId) : null;
+  const isMerchant = hasRole(role, 'MERCHANT');
+  const isConsumer = hasRole(role, 'CONSUMER');
+  const isDriver = hasRole(role, 'DRIVER');
+  const isAdmin = hasRole(role, 'ADMIN');
 
-  const role = authState.role || storedData.role || '';
-  const firstName = authState.firstName || storedData.firstName || 'Utilisateur';
-  const lastName = authState.lastName || storedData.lastName || '';
-
-  const isMerchant = role === 'MERCHANT' || role === 'ROLE_MERCHANT';
-  const isConsumer = role === 'CONSUMER' || role === 'ROLE_CONSUMER';
-  const isAdmin = role === 'ADMIN' || role === 'ROLE_ADMIN';
-
-  const isMfaEnabled = Boolean(authState.mfaEnabled || storedData.mfaEnabled);
-
-  const [foodSaved, setFoodSaved] = useState<number>(0);
-  const [activeCount, setActiveCount] = useState<number>(0);
-  const [metricValue, setMetricValue] = useState<string | number>('-');
-  const [isLoading, setIsLoading] = useState<boolean>(true);
-
-  const [statusCounts, setStatusCounts] = useState({
-    completed: 0,
-    confirmed: 0,
-    cancelled: 0,
-    total: 0
+  // Profil du compte : localisation (client/commerçant) et disponibilité (livreur)
+  const { data: profile } = useQuery({
+    queryKey: ['profile', userId],
+    queryFn: () => userApi.getProfileById(userId as string),
+    enabled: !!userId,
+    retry: false,
   });
-  const [totalRevenueOrSpent, setTotalRevenueOrSpent] = useState<number>(0);
+  const hasLocation = profile ? Boolean(profile.latitude && profile.longitude) : true;
+  const isAvailable = Boolean(profile?.isAvailable);
 
-  useEffect(() => {
-    const fetchDynamicStats = async () => {
-      try {
-        setIsLoading(true);
-
-        if (isMerchant) {
-          if (!userId) {
-            setIsLoading(false);
-            return;
-          }
-
-          try {
-            const offers = await offerApi.getOffersByMerchant(userId);
-            if (Array.isArray(offers)) {
-              const activeOffers = offers.filter((o: any) => {
-                const qty = o.remainingQuantity ?? o.quantity;
-                return (qty ?? 1) > 0 && o.status !== 'CANCELLED' && o.status !== 'EXPIRED';
-              });
-              setActiveCount(activeOffers.length);
-            }
-          } catch (offerErr: any) {
-            console.error('Erreur offerApi.getOffersByMerchant :', offerErr);
-          }
-
-          try {
-            const merchantReservations = await reservationApi.getReservationsByMerchant(userId);
-            if (Array.isArray(merchantReservations)) {
-              const completedReservations = merchantReservations.filter((r: any) => {
-                const st = (r.status || '').toUpperCase();
-                return st === 'COMPLETED' || st === 'VALIDATED' || st === 'CONFIRMED';
-              });
-
-              const totalQuantityCompleted = completedReservations.reduce((acc: number, r: any) => acc + (r.quantity || 1), 0);
-              setFoodSaved(totalQuantityCompleted * 0.5);
-
-              const completedCount = merchantReservations.filter((r: any) => (r.status || '').toUpperCase() === 'COMPLETED').length;
-              const confirmedCount = merchantReservations.filter((r: any) => (r.status || '').toUpperCase() === 'CONFIRMED').length;
-              const cancelledCount = merchantReservations.filter((r: any) => (r.status || '').toUpperCase() === 'CANCELLED').length;
-
-              setStatusCounts({
-                completed: completedCount,
-                confirmed: confirmedCount,
-                cancelled: cancelledCount,
-                total: merchantReservations.length
-              });
-
-              const revenue = completedReservations.reduce((acc: number, r: any) => acc + (r.totalPrice || 0), 0);
-              setTotalRevenueOrSpent(revenue);
-            }
-          } catch (resErr: any) {
-            console.error('Erreur reservationApi.getReservationsByMerchant :', resErr);
-          }
-
-          try {
-            const avgRating = await reviewApi.getAverageRating(userId);
-            setMetricValue(avgRating ? `${Number(avgRating).toFixed(1)} ★` : '5.0 ★');
-          } catch (err) {
-            setMetricValue('5.0 ★');
-          }
-
-        } else if (isConsumer && userId) {
-          const reservations = await reservationApi.getReservationsByUser(userId);
-          const activeReservations = reservations.filter((r: any) => r.status === 'PENDING' || r.status === 'CONFIRMED');
-          setActiveCount(activeReservations.length);
-
-          const completedReservations = reservations.filter((r: any) => r.status === 'COMPLETED');
-          const totalQuantity = completedReservations.reduce((acc: number, r: any) => acc + (r.quantity || 1), 0);
-          setFoodSaved(totalQuantity * 0.5);
-
-          const totalSaved = completedReservations.reduce((acc: number, r: any) => {
-            if (r.offer && r.offer.originalPrice && r.offer.discountedPrice) {
-              const diff = r.offer.originalPrice - r.offer.discountedPrice;
-              return acc + (diff > 0 ? diff * (r.quantity || 1) : 0);
-            }
-            return acc;
-          }, 0);
-
-          setMetricValue(`${totalSaved.toFixed(2)} MAD`);
-
-          const completedCount = reservations.filter((r: any) => r.status === 'COMPLETED').length;
-          const confirmedCount = reservations.filter((r: any) => r.status === 'CONFIRMED' || r.status === 'PENDING').length;
-          const cancelledCount = reservations.filter((r: any) => r.status === 'CANCELLED').length;
-
-          setStatusCounts({
-            completed: completedCount,
-            confirmed: confirmedCount,
-            cancelled: cancelledCount,
-            total: reservations.length
-          });
-
-          const spent = completedReservations.reduce((acc: number, r: any) => acc + (r.totalPrice || 0), 0);
-          setTotalRevenueOrSpent(spent);
-
-        } else if (isAdmin) {
-          setActiveCount(12);
-          setFoodSaved(340);
-          setMetricValue('Actif');
-          setStatusCounts({ completed: 45, confirmed: 12, cancelled: 3, total: 60 });
-          setTotalRevenueOrSpent(12500);
-        }
-      } catch (error) {
-        console.error('Erreur globale lors du chargement :', error);
-      } finally {
-        setIsLoading(false);
+  const { data = EMPTY, isLoading } = useQuery({
+    queryKey: ['dashboard', role, userId],
+    enabled: !!userId && !isAdmin,
+    queryFn: async (): Promise<DashboardData> => {
+      if (isMerchant) {
+        const [offers, reservations, rating] = await Promise.all([
+          offerApi.getOffersByMerchant(userId as string).catch(() => []),
+          reservationApi.getReservationsByMerchant(userId as string).catch(() => []),
+          reviewApi.getAverageRating(userId as string).catch(() => null),
+        ]);
+        const activeOffers = offers.filter((o) => (o.remainingQuantity ?? o.quantity ?? 1) > 0 && o.status !== 'CANCELLED' && o.status !== 'EXPIRED');
+        const done = reservations.filter((r) => r.status === 'COMPLETED' || r.status === 'CONFIRMED');
+        const portions = done.reduce((acc, r) => acc + (r.quantity || 1), 0);
+        return {
+          primary: portions * KG_PER_PORTION,
+          active: activeOffers.length,
+          counts: {
+            completed: reservations.filter((r) => r.status === 'COMPLETED').length,
+            active: reservations.filter((r) => r.status === 'CONFIRMED').length,
+            pending: reservations.filter((r) => r.status === 'PENDING').length,
+            cancelled: reservations.filter((r) => r.status === 'CANCELLED').length,
+            total: reservations.length,
+          },
+          money: reservations.filter((r) => r.status === 'COMPLETED').reduce((acc, r) => acc + (r.totalPrice || 0), 0),
+          rating: rating ? Number(rating) : null,
+        };
       }
-    };
 
-    fetchDynamicStats();
-  }, [role, userId, isMerchant, isConsumer, isAdmin]);
+      if (isDriver) {
+        const deliveries = await deliveryApi.getDriverDeliveries().catch(() => []);
+        const completed = deliveries.filter((d) => d.status === DeliveryStatus.DELIVERED);
+        const active = deliveries.filter((d) => d.status === DeliveryStatus.ASSIGNED || d.status === DeliveryStatus.PICKED_UP);
+        return {
+          primary: completed.length,
+          active: active.length,
+          counts: { completed: completed.length, active: active.length, pending: 0, cancelled: 0, total: deliveries.length },
+          money: completed.reduce((acc, d) => acc + (d.deliveryFee || 0), 0),
+          rating: null,
+        };
+      }
 
-  const totalRes = statusCounts.total > 0 ? statusCounts.total : 1;
-  const completedPct = Math.round((statusCounts.completed / totalRes) * 100);
-  const confirmedPct = Math.round((statusCounts.confirmed / totalRes) * 100);
-  const cancelledPct = Math.round((statusCounts.cancelled / totalRes) * 100);
+      // Client
+      const reservations = await reservationApi.getReservationsByUser(userId as string).catch(() => []);
+      const completed = reservations.filter((r) => r.status === 'COMPLETED');
+      const saved = completed.reduce((acc, r) => {
+        if (r.offer?.originalPrice && r.offer?.discountedPrice) {
+          const diff = r.offer.originalPrice - r.offer.discountedPrice;
+          return acc + (diff > 0 ? diff * (r.quantity || 1) : 0);
+        }
+        return acc;
+      }, 0);
+      return {
+        primary: completed.reduce((acc, r) => acc + (r.quantity || 1), 0) * KG_PER_PORTION,
+        active: reservations.filter((r) => r.status === 'PENDING' || r.status === 'CONFIRMED').length,
+        counts: {
+          completed: completed.length,
+          active: reservations.filter((r) => r.status === 'CONFIRMED').length,
+          pending: reservations.filter((r) => r.status === 'PENDING').length,
+          cancelled: reservations.filter((r) => r.status === 'CANCELLED').length,
+          total: reservations.length,
+        },
+        money: saved,
+        rating: null,
+      };
+    },
+  });
+
+  const toggleAvailability = useMutation({
+    mutationFn: () => userApi.updateProfile(userId as string, { isAvailable: !isAvailable }),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ['profile', userId] });
+      toast.success(!isAvailable ? 'Vous êtes en ligne : de nouvelles courses peuvent vous être proposées.' : 'Vous êtes hors ligne.');
+    },
+    onError: (err: unknown) => toast.error(getErrorMessage(err, 'Impossible de changer votre statut. Veuillez réessayer.')),
+  });
+
+  const { counts } = data;
+  const base = counts.total > 0 ? counts.total : 1;
+  const pct = (n: number) => Math.round((n / base) * 100);
+  const meals = Math.round(data.primary * 4);
+  const goal = isDriver ? Math.min(100, (counts.completed / 20) * 100) : Math.min(100, data.primary * 10);
+
+  const heroCopy = isMerchant
+    ? 'Suivez vos surplus et vos commandes, et offrez une seconde vie à vos invendus.'
+    : isDriver
+    ? 'Consultez les courses disponibles, gérez vos livraisons et suivez vos gains.'
+    : isAdmin
+    ? "Supervisez l'activité de la plateforme."
+    : 'Chaque panier sauvé est un repas qui ne finit pas à la poubelle.';
+
+  const links = isMerchant
+    ? [
+        { to: '/merchant/reservations', label: 'Réservations clients', hint: 'Valider les retraits en boutique', icon: CalendarCheck },
+        { to: '/my-offers', label: 'Mes offres', hint: 'Publier et gérer vos paniers', icon: Tag },
+        { to: '/my-products', label: 'Mes produits', hint: 'Votre catalogue de produits', icon: Package },
+      ]
+    : isDriver
+    ? [{ to: '/driver/deliveries', label: 'Centre de livraison', hint: 'Accepter et suivre vos courses', icon: Truck }]
+    : [
+        { to: '/offers', label: 'Découvrir les offres', hint: 'Les invendus du jour près de chez vous', icon: ShoppingBag },
+        { to: '/merchants', label: 'Commerçants partenaires', hint: 'Catalogues, notes et avis', icon: Store },
+        { to: '/reservations', label: 'Mes réservations', hint: 'Suivre vos paniers et livraisons', icon: CalendarCheck },
+      ];
 
   return (
-    <div className="space-y-8 pb-12">
-      <div className="relative overflow-hidden bg-gradient-to-r from-green-600 via-emerald-600 to-teal-700 text-white rounded-3xl p-8 lg:p-10 shadow-xl">
-        <div className="relative z-10 flex flex-col md:flex-row justify-between items-start md:items-center gap-6">
-          <div className="space-y-2">
-            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/15 backdrop-blur-md text-xs font-medium tracking-wide">
-              <Sparkles className="w-3.5 h-3.5 text-yellow-300" />
-              <span>Espace {isMerchant ? 'Commerçant Partenaire' : isAdmin ? 'Administration' : 'Consommateur Engagé'}</span>
-            </div>
-            <h1 className="text-3xl lg:text-4xl font-extrabold tracking-tight">
-              Bonjour, {firstName} {lastName} 👋
-            </h1>
-            <p className="text-green-100 max-w-xl text-sm lg:text-base leading-relaxed">
-              {isConsumer && 'Chaque panier sauvé est un geste concret pour la planète. Suivez vos réservations et découvrez nos commerçants partenaires.'}
-              {isMerchant && 'Pilotez vos surplus, suivez vos réservations clients et offrez une seconde vie à vos produits.'}
-              {isAdmin && 'Supervisez l\'activité globale de la plateforme et suivez l\'impact anti-gaspillage.'}
-            </p>
+    <div className="space-y-8">
+      {/* Bandeau d'accueil */}
+      <section className="relative overflow-hidden rounded-[2rem] bg-forest p-7 text-white shadow-xl sm:p-10">
+        <div className="absolute inset-0 bg-brand-gradient opacity-90" />
+        <span className="absolute -right-16 -top-20 size-80 animate-glow rounded-full bg-lime/30 blur-3xl" />
+        <div className="relative z-10 flex flex-col gap-8 md:flex-row md:items-end md:justify-between">
+          <div className="max-w-xl space-y-3">
+            <h1 className="font-display text-4xl font-bold leading-tight sm:text-5xl">Bonjour, {firstName || 'bienvenue'}</h1>
+            <p className="text-base text-white/85 sm:text-lg">{heroCopy}</p>
           </div>
-
           <div className="flex flex-wrap gap-3">
-            {isConsumer && (
-              <>
-                <Button asChild size="lg" className="bg-white text-green-700 hover:bg-green-50 font-semibold shadow-md">
-                  <Link to="/offers" className="flex items-center gap-2">
-                    Explorer les offres <ArrowRight className="w-4 h-4" />
-                  </Link>
-                </Button>
-                <Button asChild size="lg" className="bg-emerald-800 text-white hover:bg-emerald-900 font-semibold shadow-md">
-                  <Link to="/merchants" className="flex items-center gap-2">
-                    <Store className="w-4 h-4" /> Parcourir les commerçants
-                  </Link>
-                </Button>
-              </>
-            )}
-            {isMerchant && (
-              <Button asChild size="lg" className="bg-white text-emerald-700 hover:bg-emerald-50 font-semibold shadow-md">
-                <Link to="/merchant/reservations" className="flex items-center gap-2">
-                  Voir les réservations clients <ArrowRight className="w-4 h-4" />
+            {links.slice(0, 2).map((l, i) => (
+              <Button
+                key={l.to}
+                asChild
+                size="lg"
+                className={cn('h-12 rounded-full px-6 font-semibold', i === 0 ? 'bg-white text-forest hover:bg-white/90' : 'bg-white/15 text-white ring-1 ring-white/30 hover:bg-white/25')}
+              >
+                <Link to={l.to}>
+                  {l.label}
+                  <ArrowRight className="ml-2 size-4" />
                 </Link>
               </Button>
-            )}
+            ))}
           </div>
         </div>
-      </div>
+      </section>
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
-        <Card className="border-0 shadow-sm bg-white">
-          <CardContent className="p-6 flex items-center justify-between">
-            <div className="space-y-1">
-              <p className="text-xs font-medium uppercase tracking-wider text-gray-500">
-                {isMerchant ? 'Nourriture Sauvée (Total)' : 'Mon Impact Écologique'}
-              </p>
-              {isLoading ? (
-                <div className="py-2"><Loader2 className="w-5 h-5 animate-spin text-green-600" /></div>
-              ) : (
-                <>
-                  <h4 className="text-2xl font-bold text-gray-900">
-                    {foodSaved.toFixed(1)} <span className="text-sm font-normal text-green-600">kg</span>
-                  </h4>
-                  <p className="text-xs text-emerald-600 font-medium">🌱 Équivalent de {Math.round(foodSaved * 4)} repas</p>
-                </>
-              )}
-            </div>
-            <div className="bg-green-50 p-3.5 rounded-2xl">
-              <TrendingUp className="w-6 h-6 text-green-600" />
-            </div>
-          </CardContent>
-        </Card>
-
-        <Card className="border-0 shadow-sm bg-white">
-          <CardContent className="p-6 flex items-center justify-between">
-            <div className="space-y-1">
-              <p className="text-xs font-medium uppercase tracking-wider text-gray-500">
-                {isMerchant ? 'Paniers Actifs en Ligne' : 'Réservations en Cours'}
-              </p>
-              {isLoading ? (
-                <div className="py-2"><Loader2 className="w-5 h-5 animate-spin text-blue-600" /></div>
-              ) : (
-                <>
-                  <h4 className="text-2xl font-bold text-gray-900">{activeCount}</h4>
-                  <p className="text-xs text-blue-600 font-medium">
-                    {isMerchant ? 'Disponibles à l\'achat' : 'À récupérer'}
-                  </p>
-                </>
-              )}
-            </div>
-            <div className="bg-blue-50 p-3.5 rounded-2xl">
-              <ShoppingBag className="w-6 h-6 text-blue-600" />
-            </div>
-          </CardContent>
-        </Card>
-
-        <Card className="border-0 shadow-sm bg-white">
-          <CardContent className="p-6 flex items-center justify-between">
-            <div className="space-y-1">
-              <p className="text-xs font-medium uppercase tracking-wider text-gray-500">
-                {isMerchant ? 'Note de Confiance' : 'Argent Économisé'}
-              </p>
-              {isLoading ? (
-                <div className="py-2"><Loader2 className="w-5 h-5 animate-spin text-amber-600" /></div>
-              ) : (
-                <>
-                  <h4 className="text-2xl font-bold text-gray-900">{metricValue}</h4>
-                  <p className="text-xs text-gray-500 font-medium">
-                    {isMerchant ? 'Basé sur les avis clients' : 'Sur vos paniers anti-gaspi'}
-                  </p>
-                </>
-              )}
-            </div>
-            <div className={`${isMerchant ? 'bg-amber-50 text-amber-600' : 'bg-emerald-50 text-emerald-600'} p-3.5 rounded-2xl`}>
-              {isMerchant ? <ShieldCheck className="w-6 h-6" /> : <DollarSign className="w-6 h-6" />}
-            </div>
-          </CardContent>
-        </Card>
-
-        <Card className="border-0 shadow-sm bg-white">
-          <CardContent className="p-6 flex items-center justify-between">
-            <div className="space-y-1">
-              <p className="text-xs font-medium uppercase tracking-wider text-gray-500">Sécurité du Compte</p>
-              <div className="pt-1">
-                <Badge className={isMfaEnabled ? "bg-emerald-100 text-emerald-800 border-0" : "bg-amber-100 text-amber-800 border-0"}>
-                  {isMfaEnabled ? "Sécurisé (MFA Actif)" : "MFA Inactif"}
-                </Badge>
-              </div>
-              <p className="text-xs text-gray-500 font-medium">
-                {isMfaEnabled ? "JWT & MFA Actifs" : "Veuillez configurer votre MFA"}
+      {(isConsumer || isMerchant) && !hasLocation && (
+        <div className="surface flex flex-col items-start gap-4 border-citrus/40 bg-citrus/8 p-5 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex items-start gap-3">
+            <span className="grid size-10 shrink-0 place-items-center rounded-full bg-citrus/20 text-citrus">
+              <MapPin className="size-5" />
+            </span>
+            <div>
+              <p className="font-semibold">Votre localisation n'est pas configurée</p>
+              <p className="text-sm text-muted-foreground">
+                {isMerchant ? 'Ajoutez l\'adresse de votre boutique pour que les livreurs puissent vous trouver.' : 'Ajoutez votre adresse pour pouvoir commander.'}
               </p>
             </div>
-            <div className={`${isMfaEnabled ? 'bg-purple-50 text-purple-600' : 'bg-amber-50 text-amber-600'} p-3.5 rounded-2xl`}>
-              <ShieldCheck className="w-6 h-6" />
-            </div>
-          </CardContent>
-        </Card>
-      </div>
-
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        <Card className="border-0 shadow-sm bg-white p-2">
-          <CardHeader className="pb-2">
-            <CardTitle className="text-base font-bold text-gray-800 flex items-center gap-2">
-              <PieChart className="w-5 h-5 text-green-600" />
-              <span>Répartition Dynamique des Commandes / Réservations</span>
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-5 pt-2">
-            <div className="h-4 w-full bg-gray-100 rounded-full overflow-hidden flex shadow-inner">
-              <div style={{ width: `${completedPct}%` }} className="bg-emerald-500 transition-all duration-500" title={`Retirées/Complétées: ${completedPct}%`} />
-              <div style={{ width: `${confirmedPct}%` }} className="bg-blue-500 transition-all duration-500" title={`Confirmées: ${confirmedPct}%`} />
-              <div style={{ width: `${cancelledPct}%` }} className="bg-red-400 transition-all duration-500" title={`Annulées: ${cancelledPct}%`} />
-            </div>
-
-            <div className="grid grid-cols-3 gap-2 pt-2 text-center">
-              <div className="bg-emerald-50 p-3 rounded-2xl border border-emerald-100">
-                <span className="block text-xs font-semibold text-emerald-800 uppercase">Complétées</span>
-                <span className="text-lg font-bold text-emerald-700">{statusCounts.completed}</span>
-                <span className="block text-[10px] text-emerald-600 font-medium">({completedPct}%)</span>
-              </div>
-              <div className="bg-blue-50 p-3 rounded-2xl border border-blue-100">
-                <span className="block text-xs font-semibold text-blue-800 uppercase">Confirmées</span>
-                <span className="text-lg font-bold text-blue-700">{statusCounts.confirmed}</span>
-                <span className="block text-[10px] text-blue-600 font-medium">({confirmedPct}%)</span>
-              </div>
-              <div className="bg-red-50 p-3 rounded-2xl border border-red-100">
-                <span className="block text-xs font-semibold text-red-800 uppercase">Annulées</span>
-                <span className="text-lg font-bold text-red-700">{statusCounts.cancelled}</span>
-                <span className="block text-[10px] text-red-600 font-medium">({cancelledPct}%)</span>
-              </div>
-            </div>
-          </CardContent>
-        </Card>
-
-        <Card className="border-0 shadow-sm bg-white p-2">
-          <CardHeader className="pb-2">
-            <CardTitle className="text-base font-bold text-gray-800 flex items-center gap-2">
-              <Activity className="w-5 h-5 text-emerald-600" />
-              <span>{isMerchant ? 'Analyse du Chiffre d\'Affaires' : 'Synthèse Économique & Impact'}</span>
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-4 pt-2">
-            <div className="flex items-center justify-between bg-gray-50 p-4 rounded-2xl border border-gray-100">
-              <div className="space-y-1">
-                <span className="text-xs font-semibold uppercase tracking-wider text-gray-500">
-                  {isMerchant ? 'Revenu Total Encaissé' : 'Total Économisé / Dépensé'}
-                </span>
-                <h4 className="text-2xl font-extrabold text-gray-900">{totalRevenueOrSpent.toFixed(2)} MAD</h4>
-              </div>
-              <div className="bg-emerald-100 p-3 rounded-2xl text-emerald-700">
-                <DollarSign className="w-6 h-6" />
-              </div>
-            </div>
-
-            <div className="space-y-2 pt-1">
-              <div className="flex justify-between text-xs font-semibold text-gray-600">
-                <span>Objectif Carbone & Anti-Gaspi</span>
-                <span className="text-green-600">{Math.min(100, Math.round(foodSaved * 10))}% atteint</span>
-              </div>
-              <div className="h-3 w-full bg-gray-100 rounded-full overflow-hidden p-0.5">
-                <div
-                  style={{ width: `${Math.min(100, foodSaved * 10)}%` }}
-                  className="h-full bg-gradient-to-r from-green-500 to-emerald-400 rounded-full transition-all duration-700"
-                />
-              </div>
-              <p className="text-[11px] text-gray-400 italic">Basé sur le volume total de nourriture sauvée en kilogrammes.</p>
-            </div>
-          </CardContent>
-        </Card>
-      </div>
-
-      <div className="space-y-4">
-        <h3 className="text-lg font-bold text-gray-800 tracking-tight">Accès Rapides</h3>
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-
-          <Card className="border border-gray-100 shadow-sm hover:shadow-md transition-all group">
-            <CardHeader className="space-y-3">
-              <div className="w-12 h-12 rounded-2xl bg-green-50 flex items-center justify-center group-hover:bg-green-600 transition-colors">
-                <ShoppingBag className="w-6 h-6 text-green-600 group-hover:text-white transition-colors" />
-              </div>
-              <CardTitle className="text-xl">Offres disponibles</CardTitle>
-            </CardHeader>
-            <CardContent className="space-y-4">
-              <p className="text-sm text-gray-500">Parcourez les invendus du jour proposés par les commerçants partenaires.</p>
-              <Button asChild variant="outline" className="w-full justify-between group-hover:border-green-600 group-hover:text-green-600">
-                <Link to="/offers">
-                  <span>Explorer le catalogue</span>
-                  <ArrowRight className="w-4 h-4" />
-                </Link>
-              </Button>
-            </CardContent>
-          </Card>
-
-          {/* 🏪 NOUVELLE CARTE DE NAVIGATION VERS LES MARCHANDS */}
-          {isConsumer && (
-            <Card className="border border-gray-100 shadow-sm hover:shadow-md transition-all group">
-              <CardHeader className="space-y-3">
-                <div className="w-12 h-12 rounded-2xl bg-teal-50 flex items-center justify-center group-hover:bg-teal-600 transition-colors">
-                  <Store className="w-6 h-6 text-teal-600 group-hover:text-white transition-colors" />
-                </div>
-                <CardTitle className="text-xl">Commerçants partenaires</CardTitle>
-              </CardHeader>
-              <CardContent className="space-y-4">
-                <p className="text-sm text-gray-500">Découvrez les commerçants, consultez leurs catalogues, notes et avis clients.</p>
-                <Button asChild variant="outline" className="w-full justify-between group-hover:border-teal-600 group-hover:text-teal-600">
-                  <Link to="/merchants">
-                    <span>Voir les commerçants</span>
-                    <ArrowRight className="w-4 h-4" />
-                  </Link>
-                </Button>
-              </CardContent>
-            </Card>
-          )}
-
-          {isConsumer && (
-            <Card className="border border-gray-100 shadow-sm hover:shadow-md transition-all group">
-              <CardHeader className="space-y-3">
-                <div className="w-12 h-12 rounded-2xl bg-blue-50 flex items-center justify-center group-hover:bg-blue-600 transition-colors">
-                  <CalendarCheck className="w-6 h-6 text-blue-600 group-hover:text-white transition-colors" />
-                </div>
-                <CardTitle className="text-xl">Mes réservations</CardTitle>
-              </CardHeader>
-              <CardContent className="space-y-4">
-                <p className="text-sm text-gray-500">Consultez l'historique de vos paniers réservés et suivez leurs statuts de retrait.</p>
-                <Button asChild variant="outline" className="w-full justify-between group-hover:border-blue-600 group-hover:text-blue-600">
-                  <Link to="/reservations">
-                    <span>Voir mes réservations</span>
-                    <ArrowRight className="w-4 h-4" />
-                  </Link>
-                </Button>
-              </CardContent>
-            </Card>
-          )}
-
-          {isMerchant && (
-            <Card className="border border-gray-100 shadow-sm hover:shadow-md transition-all group">
-              <CardHeader className="space-y-3">
-                <div className="w-12 h-12 rounded-2xl bg-emerald-50 flex items-center justify-center group-hover:bg-emerald-600 transition-colors">
-                  <CalendarCheck className="w-6 h-6 text-emerald-600 group-hover:text-white transition-colors" />
-                </div>
-                <CardTitle className="text-xl">Réservations clients</CardTitle>
-              </CardHeader>
-              <CardContent className="space-y-4">
-                <p className="text-sm text-gray-500">Gérez les commandes de vos clients et validez les retraits en boutique.</p>
-                <Button asChild variant="outline" className="w-full justify-between group-hover:border-emerald-600 group-hover:text-emerald-600">
-                  <Link to="/merchant/reservations">
-                    <span>Suivre les retraits</span>
-                    <ArrowRight className="w-4 h-4" />
-                  </Link>
-                </Button>
-              </CardContent>
-            </Card>
-          )}
-
+          </div>
+          <Button onClick={() => navigate('/profile')} className="btn-brand rounded-full px-6">
+            Configurer mon profil
+          </Button>
         </div>
-      </div>
+      )}
+
+      {isAdmin ? (
+        <section className="surface p-8 text-center">
+          <Activity className="mx-auto mb-3 size-8 text-primary" />
+          <h2 className="font-display text-xl font-semibold">Espace administration</h2>
+          <p className="mx-auto mt-1 max-w-md text-sm text-muted-foreground">
+            Les statistiques globales de la plateforme seront disponibles prochainement.
+          </p>
+        </section>
+      ) : (
+        <>
+          {/* Indicateurs */}
+          <section className="grid gap-5 lg:grid-cols-4">
+            <div className="relative overflow-hidden rounded-3xl bg-forest p-6 text-white lg:col-span-2">
+              <div className="absolute inset-0 bg-brand-gradient opacity-80" />
+              <div className="relative flex items-center justify-between gap-6">
+                <div className="space-y-2">
+                  <p className="text-sm font-medium text-white/80">{isDriver ? 'Courses effectuées' : isMerchant ? 'Nourriture sauvée grâce à vous' : 'Votre impact'}</p>
+                  {isLoading ? (
+                    <Skeleton className="h-12 w-40 bg-white/20" />
+                  ) : isDriver ? (
+                    <AnimatedNumber value={data.primary} className="font-display text-5xl font-bold" />
+                  ) : (
+                    <p className="font-display text-5xl font-bold">
+                      <AnimatedNumber value={data.primary} decimals={1} />
+                      <span className="ml-1.5 text-2xl font-semibold text-white/80">kg</span>
+                    </p>
+                  )}
+                  <p className="text-sm text-white/80">
+                    {isDriver ? "Objectif : 20 livraisons par semaine." : `Soit environ ${meals} repas sauvés (estimation).`}
+                  </p>
+                </div>
+                <div className="relative grid shrink-0 place-items-center">
+                  <Ring value={goal} />
+                  <span className="absolute font-display text-xl font-bold">{Math.round(goal)}%</span>
+                </div>
+              </div>
+            </div>
+
+            <div className="surface p-6">
+              <p className="text-sm text-muted-foreground">{isMerchant ? 'Offres actives' : isDriver ? 'Courses en cours' : 'Réservations en cours'}</p>
+              {isLoading ? <Skeleton className="mt-3 h-10 w-16" /> : <AnimatedNumber value={data.active} className="mt-2 block font-display text-5xl font-bold" />}
+              <p className="mt-2 text-xs text-muted-foreground">
+                {isMerchant ? 'Disponibles à la réservation' : isDriver ? 'À livrer maintenant' : counts.pending > 0 ? `${counts.pending} en attente de paiement` : 'À récupérer ou à recevoir'}
+              </p>
+            </div>
+
+            {isDriver ? (
+              <div className="surface flex flex-col justify-between gap-3 p-6">
+                <div>
+                  <p className="text-sm text-muted-foreground">Statut</p>
+                  <p className="mt-1 flex items-center gap-2 font-display text-2xl font-bold">
+                    <span className="relative flex size-3">
+                      {isAvailable && <span className="absolute inline-flex size-full animate-ping-soft rounded-full bg-primary/60" />}
+                      <span className={cn('relative inline-flex size-3 rounded-full', isAvailable ? 'bg-primary' : 'bg-muted-foreground/40')} />
+                    </span>
+                    {isAvailable ? 'En ligne' : 'Hors ligne'}
+                  </p>
+                </div>
+                <Button
+                  onClick={() => toggleAvailability.mutate()}
+                  disabled={toggleAvailability.isPending}
+                  variant={isAvailable ? 'outline' : 'default'}
+                  className={cn('w-full rounded-full', !isAvailable && 'btn-brand')}
+                >
+                  {toggleAvailability.isPending ? <LeafSpinner className="mr-2" /> : isAvailable ? <PowerOff className="mr-2 size-4" /> : <Power className="mr-2 size-4" />}
+                  {isAvailable ? 'Passer hors ligne' : 'Passer en ligne'}
+                </Button>
+              </div>
+            ) : (
+              <div className="surface p-6">
+                <p className="text-sm text-muted-foreground">{isMerchant ? 'Note moyenne' : 'Économies réalisées'}</p>
+                {isLoading ? (
+                  <Skeleton className="mt-3 h-10 w-24" />
+                ) : isMerchant ? (
+                  <p className="mt-2 font-display text-5xl font-bold text-citrus">{data.rating ? data.rating.toFixed(1) : '–'}</p>
+                ) : (
+                  <AnimatedNumber value={data.money} decimals={2} suffix=" MAD" className="mt-2 block font-display text-3xl font-bold text-primary" />
+                )}
+                <p className="mt-2 text-xs text-muted-foreground">{isMerchant ? 'Basée sur les avis clients' : 'Sur vos paniers anti-gaspi'}</p>
+              </div>
+            )}
+          </section>
+
+          <section className="grid gap-5 lg:grid-cols-[1.4fr_1fr]">
+            <div className="surface space-y-5 p-6">
+              <h2 className="font-display text-lg font-semibold">{isDriver ? 'Suivi de mes livraisons' : 'Répartition des commandes'}</h2>
+              <div className="flex h-3 overflow-hidden rounded-full bg-muted">
+                <div style={{ width: `${pct(counts.completed)}%` }} className="bg-primary transition-[width] duration-700" />
+                <div style={{ width: `${pct(counts.active)}%` }} className="bg-sky-500 transition-[width] duration-700" />
+                <div style={{ width: `${pct(counts.pending)}%` }} className="bg-citrus transition-[width] duration-700" />
+                <div style={{ width: `${pct(counts.cancelled)}%` }} className="bg-destructive/70 transition-[width] duration-700" />
+              </div>
+              <dl className="grid grid-cols-2 gap-4 sm:grid-cols-4">
+                {[
+                  { label: isDriver ? 'Livrées' : 'Terminées', value: counts.completed, dot: 'bg-primary' },
+                  { label: isDriver ? 'En cours' : 'Confirmées', value: counts.active, dot: 'bg-sky-500' },
+                  { label: 'En attente', value: counts.pending, dot: 'bg-citrus' },
+                  { label: 'Annulées', value: counts.cancelled, dot: 'bg-destructive/70' },
+                ].map((item) => (
+                  <div key={item.label}>
+                    <dt className="flex items-center gap-2 text-xs text-muted-foreground">
+                      <span className={cn('size-2 rounded-full', item.dot)} />
+                      {item.label}
+                    </dt>
+                    <dd className="mt-1 font-display text-2xl font-bold">{item.value}</dd>
+                  </div>
+                ))}
+              </dl>
+            </div>
+
+            <div className="surface flex flex-col justify-between gap-4 p-6">
+              <div>
+                <p className="text-sm text-muted-foreground">{isMerchant ? 'Revenu encaissé' : isDriver ? 'Gains totaux' : 'Total économisé'}</p>
+                <p className="mt-1 font-display text-3xl font-bold">{formatMAD(data.money)}</p>
+              </div>
+              <div className={cn('flex items-center gap-3 rounded-2xl p-3.5 text-sm', mfaEnabled ? 'bg-primary/10 text-primary' : 'bg-citrus/12 text-[oklch(0.5_0.13_55)] dark:text-citrus')}>
+                <ShieldCheck className="size-5 shrink-0" />
+                <span className="flex-1">{mfaEnabled ? 'Double authentification activée' : 'Double authentification désactivée'}</span>
+                {!mfaEnabled && (
+                  <Link to="/security" className="font-semibold underline-offset-2 hover:underline">
+                    Activer
+                  </Link>
+                )}
+              </div>
+            </div>
+          </section>
+        </>
+      )}
+
+      {/* Accès rapides */}
+      <section className="space-y-3">
+        <h2 className="font-display text-lg font-semibold">Accès rapides</h2>
+        <ul className="grid gap-3 md:grid-cols-3">
+          {links.map(({ to, label, hint, icon: Icon }) => (
+            <li key={to}>
+              <Link to={to} className="surface surface-lift group flex items-center gap-4 p-4">
+                <span className="grid size-12 shrink-0 place-items-center rounded-2xl bg-accent text-primary transition-colors group-hover:bg-primary group-hover:text-primary-foreground">
+                  <Icon className="size-5" />
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block font-semibold">{label}</span>
+                  <span className="block truncate text-xs text-muted-foreground">{hint}</span>
+                </span>
+                <ArrowRight className="size-4 text-muted-foreground transition-transform group-hover:translate-x-1" />
+              </Link>
+            </li>
+          ))}
+        </ul>
+      </section>
     </div>
   );
 }

@@ -1,8 +1,11 @@
-import { useAuthStore } from '@/store/authStore';
+import { useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
+import { authApi } from '@/api/authApi';
+import { useAuthStore } from '@/store/authStore';
 
 export const useAuth = () => {
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
   const {
     id,
     email,
@@ -15,8 +18,14 @@ export const useAuth = () => {
     logout
   } = useAuthStore();
 
-  const handleLogout = () => {
+  const handleLogout = async () => {
+    try {
+      await authApi.logout(); // le serveur expire le cookie de session
+    } catch {
+      // même si le serveur ne répond pas, on ferme la session côté interface
+    }
     logout();
+    queryClient.clear(); // plus aucune donnée de l'ancien utilisateur en cache
     navigate('/login');
   };
 

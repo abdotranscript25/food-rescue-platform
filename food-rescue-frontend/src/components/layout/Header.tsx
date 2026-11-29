@@ -1,5 +1,6 @@
-import { Link, useNavigate } from 'react-router-dom';
-import { Leaf, LogOut, User as UserIcon, ShieldCheck, Menu } from 'lucide-react';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { LogOut, ShieldCheck, UserRound } from 'lucide-react';
+import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
 import {
   DropdownMenu,
@@ -9,63 +10,69 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
-import { Avatar, AvatarFallback } from '@/components/ui/avatar';
+import Logo from '@/components/brand/Logo';
+import ThemeToggle from '@/components/common/ThemeToggle';
+import { NAV_ITEMS } from '@/components/layout/nav';
 import { useAuth } from '@/hooks/useAuth';
+import { initials } from '@/lib/format';
+import { roleLabel } from '@/lib/roles';
 
 export default function Header() {
   const { firstName, lastName, email, role, logout } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
 
-  const initials = `${firstName?.[0] ?? ''}${lastName?.[0] ?? ''}`.toUpperCase();
+  const current = NAV_ITEMS.find((item) => location.pathname === item.to || location.pathname.startsWith(`${item.to}/`));
 
   return (
-    <header className="sticky top-0 z-40 bg-white border-b border-gray-200">
-      <div className="flex items-center justify-between h-16 px-4 lg:px-6">
-        {/* Logo */}
-        <Link to="/dashboard" className="flex items-center gap-2">
-          <div className="bg-green-600 p-2 rounded-xl">
-            <Leaf className="w-5 h-5 text-white" />
-          </div>
-          <span className="font-bold text-lg hidden sm:inline">Food Rescue</span>
-        </Link>
-
-        {/* Right side */}
+    <header className="glass sticky top-0 z-40 border-b">
+      <div className="flex h-16 items-center justify-between gap-3 px-4 md:px-8">
         <div className="flex items-center gap-3">
+          <Link to="/dashboard" className="md:hidden" aria-label="Food Rescue, accueil">
+            <Logo size={32} showText={false} />
+          </Link>
+          <p className="font-display text-lg font-semibold md:text-xl">{current?.label ?? 'Food Rescue'}</p>
+        </div>
+
+        <div className="flex items-center gap-1.5">
+          <ThemeToggle />
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <Button variant="ghost" className="flex items-center gap-2 h-10 px-2">
-                <Avatar className="w-8 h-8">
-                  <AvatarFallback className="bg-green-100 text-green-700 text-xs font-medium">
-                    {initials || 'U'}
+              <Button variant="ghost" className="h-11 gap-2.5 rounded-full px-1.5 pr-3">
+                <Avatar className="size-9">
+                  <AvatarFallback className="bg-brand-gradient text-sm font-bold text-white">
+                    {initials(firstName, lastName)}
                   </AvatarFallback>
                 </Avatar>
-                <div className="hidden md:flex flex-col items-start">
-                  <span className="text-sm font-medium">
+                <div className="hidden flex-col items-start leading-tight md:flex">
+                  <span className="text-sm font-semibold">
                     {firstName} {lastName}
                   </span>
-                  <span className="text-xs text-gray-500">{role}</span>
+                  <span className="text-xs text-muted-foreground">{roleLabel(role)}</span>
                 </div>
               </Button>
             </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="w-56">
+            <DropdownMenuContent align="end" className="w-60 rounded-2xl p-1.5">
               <DropdownMenuLabel>
                 <div className="flex flex-col">
-                  <span>{firstName} {lastName}</span>
-                  <span className="text-xs text-gray-500 font-normal">{email}</span>
+                  <span>
+                    {firstName} {lastName}
+                  </span>
+                  <span className="text-xs font-normal text-muted-foreground">{email}</span>
                 </div>
               </DropdownMenuLabel>
               <DropdownMenuSeparator />
-              <DropdownMenuItem onClick={() => navigate('/profile')}>
-                <UserIcon className="w-4 h-4 mr-2" />
+              <DropdownMenuItem onClick={() => navigate('/profile')} className="rounded-lg">
+                <UserRound className="mr-2 size-4" />
                 Mon profil
               </DropdownMenuItem>
-              <DropdownMenuItem onClick={() => navigate('/security')}>
-                <ShieldCheck className="w-4 h-4 mr-2" />
+              <DropdownMenuItem onClick={() => navigate('/security')} className="rounded-lg">
+                <ShieldCheck className="mr-2 size-4" />
                 Sécurité (MFA)
               </DropdownMenuItem>
               <DropdownMenuSeparator />
-              <DropdownMenuItem onClick={logout} className="text-red-600">
-                <LogOut className="w-4 h-4 mr-2" />
+              <DropdownMenuItem onClick={() => void logout()} className="rounded-lg text-destructive focus:text-destructive">
+                <LogOut className="mr-2 size-4" />
                 Déconnexion
               </DropdownMenuItem>
             </DropdownMenuContent>

@@ -5,7 +5,7 @@ import lombok.Data;
 @Data
 public class PaymentRequest { // ⬅️ Le mot-clé "public" est indispensable ici
     private Long reservationId;
-    private Long clientId;
+    private String clientId;
     private Double amount;
     private String paymentMethod;
 }

@@ -26,22 +26,28 @@ public class SecurityConfig {
                         // ⚠️ AJOUT : Autoriser /error pour ne pas masquer les erreurs 500 en 403
                         .requestMatchers("/error").permitAll()
 
-                        // 1. Autoriser la création de profil (appel Feign de auth-service)
-                        .requestMatchers(HttpMethod.POST, "/api/users/profiles", "/api/users/profiles/**").permitAll()
+                        // 1. Création de profil (appel Feign de auth-service)
+                        // ⬇️ MODIFIÉ : n'est plus public. auth-service envoie un jeton système (ROLE_SYSTEM).
+                        // (avant : permitAll → n'importe qui pouvait créer ou écraser le profil de n'importe quel utilisateur)
+                        .requestMatchers(HttpMethod.POST, "/api/users/profiles", "/api/users/profiles/**").hasAuthority("ROLE_SYSTEM")
 
                         // 2. Lecture des profils
                         .requestMatchers(HttpMethod.GET, "/api/users/**", "/api/users/profiles/**").hasAnyAuthority(
-                                "ROLE_CONSUMER", "ROLE_MERCHANT", "ROLE_ADMIN",
-                                "CONSUMER", "MERCHANT", "ADMIN"
+                                "ROLE_SYSTEM", // ⬅️ AJOUT : Pour le payment-service
+                                "ROLE_CONSUMER", "ROLE_MERCHANT", "ROLE_DRIVER", "ROLE_ADMIN",
+                                "CONSUMER", "MERCHANT", "DRIVER", "ADMIN"
                         )
 
                         // 3. Modification
-                        .requestMatchers(HttpMethod.PUT, "/api/users/**", "/api/users/profiles/**").authenticated()
+                        // ⬇️ MODIFIÉ : un rôle est exigé (avant : authenticated() → un token « partiel » sans rôle suffisait)
+                        .requestMatchers(HttpMethod.PUT, "/api/users/**", "/api/users/profiles/**").hasAnyAuthority(
+                                "ROLE_CONSUMER", "ROLE_MERCHANT", "ROLE_DRIVER", "ROLE_ADMIN"
+                        )
 
                         // 4. Suppression
                         .requestMatchers(HttpMethod.DELETE, "/api/users/**", "/api/users/profiles/**").hasAnyAuthority("ROLE_ADMIN", "ADMIN")
 
-                        // 5. Actuator
+                        // ⬇️ AJOUT POUR PROMETHEUS ⬇️
                         .requestMatchers("/actuator/**").permitAll()
 
                         // 6. Tout le reste

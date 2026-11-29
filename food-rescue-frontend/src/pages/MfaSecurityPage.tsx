@@ -1,191 +1,167 @@
-import { useState, useEffect } from 'react';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { Shield, ShieldCheck, CheckCircle2, AlertTriangle, Lock } from 'lucide-react';
-import { Card } from '@/components/ui/card';
+import { useState } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { toast } from 'sonner';
+import { CheckCircle2, Lock, ShieldCheck, ShieldAlert, Smartphone } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
+import { Skeleton } from '@/components/ui/skeleton';
+import { LeafSpinner } from '@/components/brand/BrandLoader';
+import OtpInput from '@/components/common/OtpInput';
+import PageHeader from '@/components/common/PageHeader';
 import { authApi } from '@/api/authApi';
+import { getErrorMessage } from '@/lib/errors';
+import { cn } from '@/lib/utils';
 import type { MfaSetupResponse } from '@/types/auth';
 
 export default function MfaSecurityPage() {
-  const queryClient = useQueryClient(); // 👈 Initialisation de queryClient obligatoire pour évider le "queryClient is not defined"
+  const queryClient = useQueryClient();
 
   const [setupData, setSetupData] = useState<MfaSetupResponse | null>(null);
   const [otpCode, setOtpCode] = useState('');
-  const [isActivating, setIsActivating] = useState(false);
-  const [mfaEnabled, setMfaEnabled] = useState(false);
-  const [isLoadingStatus, setIsLoadingStatus] = useState(true);
 
-  // Récupérer le statut réel de l'utilisateur au chargement de la page
-  useEffect(() => {
-    const fetchUserStatus = async () => {
-      try {
-        const userProfile = await authApi.getCurrentUser?.() || await (authApi as any).getProfile?.();
-        if (userProfile && typeof userProfile.mfaEnabled === 'boolean') {
-          setMfaEnabled(userProfile.mfaEnabled);
-        }
-      } catch (err) {
-        console.error("Impossible de récupérer le statut MFA de l'utilisateur", err);
-      } finally {
-        setIsLoadingStatus(false);
-      }
-    };
+  // Statut réel de la MFA (partagé avec la vérification de session de l'application)
+  const { data: me, isLoading: isLoadingStatus } = useQuery({
+    queryKey: ['session'],
+    queryFn: authApi.getCurrentUser,
+    retry: false,
+  });
+  const mfaEnabled = Boolean(me?.mfaEnabled);
+  const isActivating = setupData !== null;
 
-    fetchUserStatus();
-  }, []);
-
-  // Mutation pour lancer le setup (générer le QR code)
+  // Lancer le setup (générer le QR code)
   const setupMutation = useMutation({
-    mutationFn: async () => {
-      return await authApi.mfaSetup();
-    },
-    onSuccess: (data) => {
-      setSetupData(data);
-      setIsActivating(true);
-    },
-    onError: (err: any) => {
-      alert(`Erreur lors de l'initialisation de la MFA : ${err?.response?.data?.message || err.message}`);
-    },
+    mutationFn: () => authApi.mfaSetup(),
+    onSuccess: (data) => setSetupData(data),
+    onError: (err: unknown) => toast.error(getErrorMessage(err, "Erreur lors de l'initialisation de la MFA.")),
   });
 
-  // Mutation pour vérifier le code et finaliser l'activation
+  // Vérifier le code et finaliser l'activation
   const verifyMutation = useMutation({
-    mutationFn: async (code: string) => {
-      await authApi.mfaVerify({ code });
-    },
-    onSuccess: () => {
-      setMfaEnabled(true);
-      setIsActivating(false);
+    mutationFn: (code: string) => authApi.mfaVerify({ code }),
+    onSuccess: async () => {
       setSetupData(null);
       setOtpCode('');
-      alert("🎉 Authentification à deux facteurs (MFA) activée avec succès !");
-      queryClient.invalidateQueries({ queryKey: ['user'] });
+      toast.success('Authentification à deux facteurs activée avec succès !');
+      await queryClient.invalidateQueries({ queryKey: ['session'] });
     },
-    onError: (err: any) => {
-      alert(`Code invalide ou erreur : ${err?.response?.data?.message || err.message}`);
+    onError: (err: unknown) => {
+      setOtpCode('');
+      toast.error(getErrorMessage(err, 'Code invalide. Réessayez.'));
     },
   });
 
   if (isLoadingStatus) {
     return (
-      <div className="max-w-3xl mx-auto p-6 text-center text-gray-500">
-        Chargement des paramètres de sécurité...
+      <div className="mx-auto max-w-3xl space-y-6">
+        <Skeleton className="h-12 w-2/3 rounded-xl" />
+        <Skeleton className="h-64 w-full rounded-3xl" />
       </div>
     );
   }
 
   return (
-    <div className="max-w-3xl mx-auto space-y-6">
-      <div className="bg-white p-6 rounded-2xl border border-gray-100 shadow-sm flex items-center justify-between">
-        <div className="flex items-center gap-4">
-          <div className="bg-green-100 p-3 rounded-xl">
-            <Shield className="w-8 h-8 text-green-600" />
-          </div>
-          <div>
-            <h1 className="text-xl font-bold text-gray-900">Sécurité et Double Facteur (MFA)</h1>
-            <p className="text-sm text-gray-500">Sécurisez votre compte avec une application d'authentification (Google Authenticator, Authy).</p>
-          </div>
-        </div>
-        <div>
-          {mfaEnabled ? (
-            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium bg-green-50 text-green-700 border border-green-200">
-              <ShieldCheck className="w-4 h-4" /> Activée
+    <div className="mx-auto max-w-3xl space-y-8">
+      <PageHeader
+        title="Sécurité du compte"
+        description="Protégez votre compte avec un code à usage unique généré par votre téléphone (Google Authenticator, Authy…)."
+        actions={
+          mfaEnabled ? (
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-primary/12 px-3.5 py-1.5 text-sm font-semibold text-primary">
+              <ShieldCheck className="size-4" /> MFA activée
             </span>
           ) : (
-            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium bg-amber-50 text-amber-700 border border-amber-200">
-              <AlertTriangle className="w-4 h-4" /> Non activée
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-citrus/15 px-3.5 py-1.5 text-sm font-semibold text-[oklch(0.5_0.13_55)] dark:text-citrus">
+              <ShieldAlert className="size-4" /> MFA désactivée
             </span>
-          )}
-        </div>
-      </div>
+          )
+        }
+      />
 
-      <Card className="p-6 space-y-6 bg-white border border-gray-100 shadow-sm">
+      <section className="surface p-6 sm:p-8">
         {mfaEnabled ? (
-          <div className="space-y-4">
-            <div className="flex items-center gap-2 text-green-700 font-semibold">
-              <CheckCircle2 className="w-5 h-5" /> Votre compte est entièrement protégé
+          <div className="flex flex-col items-start gap-4 sm:flex-row">
+            <span className="grid size-14 shrink-0 place-items-center rounded-2xl bg-primary/12 text-primary">
+              <CheckCircle2 className="size-7" />
+            </span>
+            <div className="space-y-1.5">
+              <h2 className="font-display text-xl font-semibold">Votre compte est protégé</h2>
+              <p className="text-sm leading-relaxed text-muted-foreground">
+                Un code à 6 chiffres vous est demandé à chaque connexion en plus de votre mot de passe. Après plusieurs codes
+                erronés, la vérification est bloquée quelques minutes.
+              </p>
             </div>
-            <p className="text-sm text-gray-600 leading-relaxed">
-              La double authentification (MFA) est active sur votre compte. Un code unique à 6 chiffres vous sera demandé à chaque connexion pour valider votre identité.
-            </p>
           </div>
         ) : !isActivating ? (
-          <div className="space-y-4">
-            <h3 className="font-semibold text-gray-900">Qu'est-ce que la MFA ?</h3>
-            <p className="text-sm text-gray-600 leading-relaxed">
-              L'authentification multifacteur ajoute une couche de sécurité supplémentaire à votre compte. Lors de la connexion, il vous sera demandé de saisir un code à 6 chiffres généré par votre application mobile en plus de votre mot de passe.
-            </p>
-            <Button
-              onClick={() => setupMutation.mutate()}
-              disabled={setupMutation.isPending}
-              className="bg-green-600 hover:bg-green-700 text-white font-semibold flex items-center gap-2"
-            >
-              <Lock className="w-4 h-4" />
-              {setupMutation.isPending ? "Génération en cours..." : "Configurer la MFA"}
+          <div className="space-y-5">
+            <div className="space-y-1.5">
+              <h2 className="font-display text-xl font-semibold">Activer la double authentification</h2>
+              <p className="text-sm leading-relaxed text-muted-foreground">
+                Même si quelqu'un découvre votre mot de passe, il ne pourra pas se connecter sans le code de votre téléphone.
+              </p>
+            </div>
+            <Button onClick={() => setupMutation.mutate()} disabled={setupMutation.isPending} className="btn-brand h-11 rounded-full px-6 font-semibold">
+              {setupMutation.isPending ? <LeafSpinner className="mr-2" /> : <Lock className="mr-2 size-4" />}
+              Configurer la MFA
             </Button>
           </div>
         ) : (
-          <div className="space-y-6 border-t border-gray-100 pt-6">
-            <div className="space-y-2">
-              <h3 className="font-semibold text-gray-900">Étape 1 : Scannez le QR Code</h3>
-              <p className="text-sm text-gray-500">
-                Ouvrez votre application d'authentification (Google Authenticator, Microsoft Authenticator, etc.) et scannez l'image ci-dessous :
-              </p>
+          <div className="space-y-8 animate-in fade-in slide-in-from-bottom-2 duration-300">
+            <ol className="flex items-center gap-3 text-sm font-medium">
+              {['Scanner le QR code', 'Confirmer le code'].map((step, i) => (
+                <li key={step} className="flex items-center gap-2">
+                  <span className={cn('grid size-7 place-items-center rounded-full text-xs font-bold', i === 0 || otpCode.length > 0 ? 'bg-primary text-primary-foreground' : 'bg-muted text-muted-foreground')}>
+                    {i + 1}
+                  </span>
+                  <span className="text-muted-foreground">{step}</span>
+                  {i === 0 && <span className="mx-1 h-px w-8 bg-border" />}
+                </li>
+              ))}
+            </ol>
+
+            <div className="grid items-center gap-8 sm:grid-cols-[auto_1fr]">
+              {setupData?.qrCodeImage && (
+                <div className="mx-auto rounded-3xl border bg-white p-4 shadow-sm">
+                  <img src={setupData.qrCodeImage} alt="QR Code MFA" className="size-48 object-contain" />
+                </div>
+              )}
+              <div className="space-y-3">
+                <p className="flex items-start gap-2 text-sm text-muted-foreground">
+                  <Smartphone className="mt-0.5 size-4 shrink-0" />
+                  Ouvrez votre application d'authentification et scannez l'image.
+                </p>
+                <p className="text-xs text-muted-foreground">
+                  Impossible de scanner ? Saisissez ce code manuellement :{' '}
+                  <code className="select-all rounded bg-muted px-2 py-1 font-mono text-foreground">{setupData?.secret}</code>
+                </p>
+              </div>
             </div>
 
-            {setupData?.qrCodeImage && (
-              <div className="flex flex-col items-center justify-center p-4 bg-gray-50 rounded-xl border border-gray-200 w-fit mx-auto">
-                <img
-                  src={setupData.qrCodeImage}
-                  alt="QR Code MFA"
-                  className="w-48 h-48 object-contain"
-                />
-                <div className="mt-3 text-xs text-gray-400 text-center">
-                  Secret manuel : <code className="bg-white px-2 py-1 rounded border text-gray-600 select-all">{setupData.secret}</code>
-                </div>
-              </div>
-            )}
-
-            <div className="space-y-3 pt-4 border-t border-gray-100">
-              <h3 className="font-semibold text-gray-900">Étape 2 : Confirmez le code à 6 chiffres</h3>
-              <p className="text-sm text-gray-500">
-                Entrez le code affiché sur votre application pour valider l'activation :
-              </p>
-
-              <div className="flex gap-3 max-w-sm">
-                <Input
-                  type="text"
-                  maxLength={6}
-                  placeholder="123456"
-                  value={otpCode}
-                  onChange={(e) => setOtpCode(e.target.value)}
-                  className="text-center tracking-widest text-lg font-bold"
-                />
+            <div className="space-y-4 border-t pt-6">
+              <p className="text-sm font-medium">Entrez le code affiché pour valider l'activation</p>
+              <OtpInput value={otpCode} onChange={setOtpCode} disabled={verifyMutation.isPending} onComplete={(v) => verifyMutation.mutate(v)} />
+              <div className="flex flex-wrap gap-3">
                 <Button
                   onClick={() => verifyMutation.mutate(otpCode)}
                   disabled={verifyMutation.isPending || otpCode.length !== 6}
-                  className="bg-green-600 hover:bg-green-700 text-white font-semibold"
+                  className="btn-brand h-11 rounded-full px-6 font-semibold"
                 >
-                  {verifyMutation.isPending ? "Vérification..." : "Activer"}
+                  {verifyMutation.isPending && <LeafSpinner className="mr-2" />}
+                  Activer
+                </Button>
+                <Button
+                  variant="outline"
+                  className="h-11 rounded-full"
+                  onClick={() => {
+                    setSetupData(null);
+                    setOtpCode('');
+                  }}
+                >
+                  Annuler
                 </Button>
               </div>
             </div>
-
-            <div className="pt-2">
-              <Button
-                variant="outline"
-                onClick={() => {
-                  setIsActivating(false);
-                  setSetupData(null);
-                  setOtpCode('');
-                }}
-              >
-                Annuler
-              </Button>
-            </div>
           </div>
         )}
-      </Card>
+      </section>
     </div>
   );
 }

@@ -1,219 +1,147 @@
-import { useState, useEffect } from 'react';
-import { Star, MessageSquare, Send, CheckCircle2 } from 'lucide-react';
+import { useState } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { MessageSquare } from 'lucide-react';
+import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
-import { Card } from '@/components/ui/card';
+import { Skeleton } from '@/components/ui/skeleton';
+import { LeafSpinner } from '@/components/brand/BrandLoader';
+import StarRating from '@/components/common/StarRating';
 import { reviewApi } from '@/api/reviewApi';
+import { getErrorMessage } from '@/lib/errors';
+import { formatDate, initials } from '@/lib/format';
+import { useAuthStore } from '@/store/authStore';
 
 interface ReviewSectionProps {
   merchantId: string | number;
-  clientId?: number;
+  clientId?: string; // ⬅️ MODIFIÉ : UUID (string). Avant : Number(clientId) donnait NaN avec un UUID
   canReview?: boolean;
 }
 
 export function ReviewSection({ merchantId, clientId, canReview = false }: ReviewSectionProps) {
-  // Adaptation au format UUID (string) tout en gérant proprement les éventuelles chaînes vides
   const cleanMerchantId = String(merchantId || '').trim();
+  const queryClient = useQueryClient();
+  const { firstName, lastName } = useAuthStore();
 
-  const [reviews, setReviews] = useState<any[]>([]);
-  const [averageRating, setAverageRating] = useState<number>(0);
-  const [loading, setLoading] = useState<boolean>(true);
+  const [rating, setRating] = useState(5);
+  const [comment, setComment] = useState('');
 
-  // Formulaire d'avis
-  const [rating, setRating] = useState<number>(5);
-  const [comment, setComment] = useState<string>('');
-  const [submitting, setSubmitting] = useState<boolean>(false);
-  const [successMessage, setSuccessMessage] = useState<string | null>(null);
+  const { data, isLoading } = useQuery({
+    queryKey: ['reviews', cleanMerchantId],
+    queryFn: async () => {
+      const [reviews, average] = await Promise.all([
+        reviewApi.getReviewsByMerchant(cleanMerchantId),
+        reviewApi.getAverageRating(cleanMerchantId),
+      ]);
+      return { reviews: Array.isArray(reviews) ? reviews : [], average: typeof average === 'number' ? average : 0 };
+    },
+    enabled: Boolean(cleanMerchantId),
+  });
 
-  const fetchReviewsData = async () => {
-    if (!cleanMerchantId) return;
-    try {
-      setLoading(true);
-      const reviewsData = await reviewApi.getReviewsByMerchant(cleanMerchantId);
-      const avgData = await reviewApi.getAverageRating(cleanMerchantId);
+  const reviews = data?.reviews ?? [];
+  const average = data?.average ?? 0;
 
-      setReviews(Array.isArray(reviewsData) ? reviewsData : []);
-      setAverageRating(typeof avgData === 'number' ? avgData : 0);
-    } catch (err) {
-      console.error("Erreur lors du chargement des avis", err);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  useEffect(() => {
-    if (cleanMerchantId) {
-      fetchReviewsData();
-    }
-  }, [cleanMerchantId]);
-
-  const handleSubmitReview = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!clientId) {
-      alert("Identifiant client introuvable.");
-      return;
-    }
-
-    // 🔍 Extraction robuste du nom depuis Zustand / localStorage (clé 'food-rescue-auth')
-    let clientName = "Client";
-    try {
-      const authStorage = localStorage.getItem('food-rescue-auth');
-      if (authStorage) {
-        const parsedAuth = JSON.parse(authStorage);
-        const userState = parsedAuth?.state || parsedAuth;
-
-        const firstName = userState.firstName || userState.prenom || '';
-        const lastName = userState.lastName || userState.nom || '';
-
-        if (firstName || lastName) {
-          clientName = `${firstName} ${lastName}`.trim();
-        } else if (userState.name || userState.fullName || userState.username) {
-          clientName = userState.name || userState.fullName || userState.username;
-        }
-      }
-    } catch (err) {
-      console.error("Erreur lors de la lecture du localStorage pour le nom", err);
-    }
-
-    try {
-      setSubmitting(true);
-      await reviewApi.createReview({
+  const submit = useMutation({
+    mutationFn: () =>
+      reviewApi.createReview({
         merchantId: cleanMerchantId,
-        clientId: Number(clientId),
+        clientId: clientId ?? '',
         rating,
-        comment,
-        clientName,
-      });
-      setSuccessMessage("Merci ! Votre avis a été publié avec succès.");
+        comment: comment.trim(),
+        clientName: `${firstName ?? ''} ${lastName ?? ''}`.trim() || 'Client',
+      }),
+    onSuccess: async () => {
+      toast.success('Merci ! Votre avis a été publié.');
       setComment('');
-      fetchReviewsData();
-    } catch (err: any) {
-      alert(err?.response?.data?.message || "Erreur lors de l'envoi de l'avis.");
-    } finally {
-      setSubmitting(false);
-    }
-  };
+      await queryClient.invalidateQueries({ queryKey: ['reviews', cleanMerchantId] });
+    },
+    onError: (err: unknown) => toast.error(getErrorMessage(err, "Erreur lors de l'envoi de l'avis.")),
+  });
+
+  // Répartition des notes (de 5 à 1 étoile)
+  const distribution = [5, 4, 3, 2, 1].map((n) => ({
+    stars: n,
+    count: reviews.filter((r) => Math.round(r.rating) === n).length,
+  }));
+
+  if (isLoading) {
+    return <Skeleton className="h-44 w-full rounded-3xl" />;
+  }
 
   return (
-    <div className="space-y-6">
-      {/* En-tête : Note moyenne */}
-      <Card className="p-5 bg-white border border-gray-100 shadow-sm flex items-center justify-between">
-        <div className="flex items-center gap-3">
-          <div className="p-3 bg-yellow-50 rounded-xl text-yellow-600">
-            <Star className="w-6 h-6 fill-current" />
-          </div>
-          <div>
-            <h4 className="text-lg font-bold text-gray-900">
-              {averageRating ? averageRating.toFixed(1) : "0.0"} / 5
-            </h4>
-            <p className="text-xs text-gray-500">Basé sur {reviews.length} avis clients</p>
-          </div>
+    <div className="space-y-5">
+      <div className="surface grid gap-6 p-6 sm:grid-cols-[auto_1fr] sm:items-center">
+        <div className="text-center sm:pr-6">
+          <p className="font-display text-5xl font-bold">{average ? average.toFixed(1) : '–'}</p>
+          <StarRating value={average} className="mt-1" />
+          <p className="mt-1.5 text-xs text-muted-foreground">
+            {reviews.length} avis client{reviews.length > 1 ? 's' : ''}
+          </p>
         </div>
-        <div className="flex items-center gap-1 text-yellow-400">
-          {[1, 2, 3, 4, 5].map((star) => (
-            <Star
-              key={star}
-              className={`w-5 h-5 ${
-                star <= Math.round(averageRating) ? 'fill-current' : 'text-gray-200'
-              }`}
-            />
-          ))}
-        </div>
-      </Card>
-
-      {/* Formulaire d'ajout d'avis (si autorisé) */}
-      {canReview && (
-        <Card className="p-5 bg-white border border-gray-100 shadow-sm space-y-4">
-          <h5 className="font-semibold text-gray-900 flex items-center gap-2">
-            <MessageSquare className="w-4 h-4 text-green-600" />
-            Laisser un avis sur votre expérience
-          </h5>
-
-          {successMessage ? (
-            <div className="p-3 bg-green-50 border border-green-100 text-green-700 rounded-xl text-sm flex items-center gap-2">
-              <CheckCircle2 className="w-4 h-4" />
-              {successMessage}
-            </div>
-          ) : (
-            <form onSubmit={handleSubmitReview} className="space-y-4">
-              <div className="space-y-1">
-                <label className="text-xs font-medium text-gray-700">Note (de 1 à 5 étoiles)</label>
-                <div className="flex items-center gap-2">
-                  {[1, 2, 3, 4, 5].map((num) => (
-                    <button
-                      type="button"
-                      key={num}
-                      onClick={() => setRating(num)}
-                      className="p-1 focus:outline-none transition-transform hover:scale-110"
-                    >
-                      <Star
-                        className={`w-6 h-6 ${
-                          num <= rating ? 'text-yellow-400 fill-current' : 'text-gray-300'
-                        }`}
-                      />
-                    </button>
-                  ))}
-                  <span className="ml-2 text-sm font-semibold text-gray-700">{rating} / 5</span>
-                </div>
-              </div>
-
-              <div className="space-y-1">
-                <label className="text-xs font-medium text-gray-700">Votre commentaire</label>
-                <textarea
-                  value={comment}
-                  onChange={(e) => setComment(e.target.value)}
-                  placeholder="Comment s'est passé le retrait de votre panier anti-gaspi ?"
-                  className="w-full border border-gray-200 rounded-xl p-3 text-sm focus:outline-none focus:ring-2 focus:ring-green-500 bg-gray-50"
-                  rows={3}
-                  required
+        <ul className="space-y-1.5">
+          {distribution.map(({ stars, count }) => (
+            <li key={stars} className="flex items-center gap-3 text-xs text-muted-foreground">
+              <span className="w-3 text-right">{stars}</span>
+              <span className="h-2 flex-1 overflow-hidden rounded-full bg-muted">
+                <span
+                  className="block h-full rounded-full bg-citrus transition-[width] duration-700"
+                  style={{ width: reviews.length ? `${(count / reviews.length) * 100}%` : '0%' }}
                 />
-              </div>
+              </span>
+              <span className="w-5">{count}</span>
+            </li>
+          ))}
+        </ul>
+      </div>
 
-              <Button
-                type="submit"
-                disabled={submitting}
-                className="w-full bg-green-600 hover:bg-green-700 text-white font-medium py-2 rounded-xl text-sm flex items-center justify-center gap-2"
-              >
-                <Send className="w-4 h-4" />
-                {submitting ? "Publication..." : "Publier mon avis"}
-              </Button>
-            </form>
-          )}
-        </Card>
+      {canReview && (
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            submit.mutate();
+          }}
+          className="surface space-y-4 p-6"
+        >
+          <h4 className="flex items-center gap-2 font-display text-lg font-semibold">
+            <MessageSquare className="size-4 text-primary" />
+            Partagez votre expérience
+          </h4>
+          <StarRating value={rating} onChange={setRating} size="lg" />
+          <div>
+            <textarea
+              value={comment}
+              onChange={(e) => setComment(e.target.value.slice(0, 500))}
+              rows={3}
+              placeholder="Qualité du panier, accueil, ponctualité…"
+              className="w-full rounded-xl border bg-card px-4 py-3 text-sm outline-none transition focus:border-primary focus:ring-4 focus:ring-primary/15"
+            />
+            <p className="mt-1 text-right text-xs text-muted-foreground">{comment.length}/500</p>
+          </div>
+          <Button type="submit" disabled={submit.isPending || !clientId} className="btn-brand h-11 rounded-full px-6 font-semibold">
+            {submit.isPending && <LeafSpinner className="mr-2" />}
+            Publier mon avis
+          </Button>
+        </form>
       )}
 
-      {/* Liste des avis existants */}
-      <div className="space-y-3">
-        <h5 className="font-semibold text-gray-900 text-sm">Avis récents</h5>
-        {loading ? (
-          <p className="text-xs text-gray-400">Chargement des avis...</p>
-        ) : reviews.length === 0 ? (
-          <p className="text-xs text-gray-400 italic">Aucun avis pour le moment sur ce commerçant.</p>
-        ) : (
-          reviews.map((rev, index) => (
-            <Card key={rev.id || index} className="p-4 bg-white border border-gray-100 shadow-sm space-y-2">
-              <div className="flex items-center justify-between">
-                <span className="font-semibold text-xs text-gray-900">
-                  {rev.clientName || "Client"}
-                </span>
-                <div className="flex items-center gap-1 text-yellow-400">
-                  {[1, 2, 3, 4, 5].map((star) => (
-                    <Star
-                      key={star}
-                      className={`w-3.5 h-3.5 ${
-                        star <= rev.rating ? 'fill-current' : 'text-gray-200'
-                      }`}
-                    />
-                  ))}
-                </div>
-              </div>
-              <p className="text-xs text-gray-600 leading-relaxed">{rev.comment}</p>
-              <span className="text-[10px] text-gray-400 block">
-                {rev.createdAt ? new Date(rev.createdAt).toLocaleDateString('fr-FR') : ''}
+      {reviews.length > 0 && (
+        <ul className="space-y-3">
+          {reviews.map((review, i) => (
+            <li key={review.id ?? i} className="surface flex gap-4 p-5">
+              <span className="grid size-10 shrink-0 place-items-center rounded-full bg-accent text-sm font-bold text-primary">
+                {initials(review.clientName?.split(' ')[0], review.clientName?.split(' ')[1])}
               </span>
-            </Card>
-          ))
-        )}
-      </div>
+              <div className="min-w-0 flex-1">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="text-sm font-semibold">{review.clientName || 'Client'}</p>
+                  <StarRating value={review.rating} size="sm" />
+                </div>
+                {review.comment && <p className="mt-1.5 text-sm leading-relaxed text-muted-foreground">{review.comment}</p>}
+                {review.createdAt && <p className="mt-2 text-xs text-muted-foreground/70">{formatDate(review.createdAt)}</p>}
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
     </div>
   );
 }

@@ -54,6 +54,20 @@ public class JwtService {
         return claimsResolver.apply(claims);
     }
 
+    // ⬇️ AJOUT : jeton interne (ROLE_SYSTEM, valable 1 minute) pour les appels de service à service sans utilisateur
+    // (mêmes règles que le jeton système du payment-service : même clé secrète, même format de claims)
+    public String generateSystemToken() {
+        return Jwts.builder()
+                .subject("system-reservation-service")
+                .claim("userId", "system")
+                .claim("roles", List.of("ROLE_SYSTEM"))
+                .issuedAt(new Date())
+                .expiration(new Date(System.currentTimeMillis() + 60000))
+                .signWith(getSignInKey())
+                .compact();
+    }
+    // ----------------------------------
+
     private Claims extractAllClaims(String token) {
         return Jwts.parser()
                 .verifyWith(getSignInKey())

@@ -27,10 +27,12 @@
         <sonar.coverage.exclusions>
             **/dto/**,
             **/entity/**,
+            **/model/**,    <!-- ⬅️ AJOUT : Pour le delivery-service -->
             **/config/**,
             **/*Application.java,
             **/repository/**,
-            **/security/**
+            **/security/**,
+            **/client/**    <!-- ⬅️ AJOUT : Pour les clients Feign -->
         </sonar.coverage.exclusions>
     </properties>
 
@@ -44,5 +46,6 @@
         <module>product-service</module>
         <module>reservation-service</module>
         <module>user-service</module>
+        <module>delivery-service</module> <!-- ⬅️ AJOUT CRUCIAL ICI -->
     </modules>
 </project>

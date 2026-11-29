@@ -5,6 +5,7 @@ import com.foodrescue.authservice.entity.User;
 import com.foodrescue.authservice.repository.UserRepository;
 import com.foodrescue.authservice.service.AuthService;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Value; // ⬅️ AJOUT
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseCookie;
 import org.springframework.http.ResponseEntity;
@@ -19,9 +20,22 @@ public class AuthController {
     private final AuthService authService;
     private final UserRepository userRepository;
 
+    // ⬇️ AJOUT : attributs du cookie JWT configurables (défauts = développement local, comportement inchangé).
+    // En production (HTTPS) : app.cookie.secure=true ; si le frontend et l'API sont sur des domaines différents : app.cookie.same-site=None
+    @Value("${app.cookie.secure:false}")
+    private boolean cookieSecure;
+
+    @Value("${app.cookie.same-site:Lax}")
+    private String cookieSameSite;
+
     @PostMapping("/register")
     public ResponseEntity<AuthResponse> register(@RequestBody RegisterRequest request) {
-        return ResponseEntity.ok(authService.register(request));
+        AuthResponse authResponse = authService.register(request);
+
+        // ⬇️ AJOUT : l'utilisateur est connecté dès son inscription (le frontend l'envoie directement sur le tableau de bord)
+        return ResponseEntity.ok()
+                .header(HttpHeaders.SET_COOKIE, buildJwtCookie(authResponse.getToken(), 24 * 60 * 60).toString())
+                .body(authResponse);
     }
 
     @PostMapping("/login")
@@ -32,17 +46,19 @@ public class AuthController {
             return ResponseEntity.ok(authResponse);
         }
 
-        ResponseCookie jwtCookie = ResponseCookie.from("jwt", authResponse.getToken())
-                .httpOnly(true)
-                .secure(false)
-                .path("/")
-                .maxAge(24 * 60 * 60)
-                .sameSite("Lax")
-                .build();
+        ResponseCookie jwtCookie = buildJwtCookie(authResponse.getToken(), 24 * 60 * 60); // ⬅️ MODIFIÉ : attributs configurables
 
         return ResponseEntity.ok()
                 .header(HttpHeaders.SET_COOKIE, jwtCookie.toString())
                 .body(authResponse);
+    }
+
+    // ⬇️ AJOUT : déconnexion réelle — le cookie HttpOnly ne peut pas être supprimé par le frontend, c'est le serveur qui l'expire
+    @PostMapping("/logout")
+    public ResponseEntity<Void> logout() {
+        return ResponseEntity.noContent()
+                .header(HttpHeaders.SET_COOKIE, buildJwtCookie("", 0).toString())
+                .build();
     }
 
     // ==========================================
@@ -77,13 +93,7 @@ public class AuthController {
     public ResponseEntity<?> mfaValidate(@RequestBody MfaValidateRequest request) {
         AuthResponse authResponse = authService.mfaValidate(request);
 
-        ResponseCookie jwtCookie = ResponseCookie.from("jwt", authResponse.getToken())
-                .httpOnly(true)
-                .secure(false)
-                .path("/")
-                .maxAge(24 * 60 * 60)
-                .sameSite("Strict")
-                .build();
+        ResponseCookie jwtCookie = buildJwtCookie(authResponse.getToken(), 24 * 60 * 60); // ⬅️ MODIFIÉ : mêmes attributs que le login
 
         return ResponseEntity.ok()
                 .header(HttpHeaders.SET_COOKIE, jwtCookie.toString())
@@ -130,6 +140,17 @@ public class AuthController {
                 .status(user.getStatus())
                 .createdAt(user.getCreatedAt())
                 .mfaEnabled(user.isMfaEnabled())
+                .build();
+    }
+
+    // ⬇️ AJOUT : construction unique du cookie JWT (login, inscription, MFA, déconnexion)
+    private ResponseCookie buildJwtCookie(String token, long maxAgeSeconds) {
+        return ResponseCookie.from("jwt", token)
+                .httpOnly(true)
+                .secure(cookieSecure)
+                .path("/")
+                .maxAge(maxAgeSeconds)
+                .sameSite(cookieSameSite)
                 .build();
     }
 }

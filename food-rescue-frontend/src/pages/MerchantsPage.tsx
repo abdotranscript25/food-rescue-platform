@@ -1,183 +1,188 @@
-import React, { useEffect, useState } from 'react';
+import { useMemo, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { Link } from 'react-router-dom';
+import { ArrowLeft, MapPin, Phone, Search, Store } from 'lucide-react';
+import { Input } from '@/components/ui/input';
+import { Skeleton } from '@/components/ui/skeleton';
+import { ReviewSection } from '@/components/ui/ReviewSection';
+import EmptyState from '@/components/common/EmptyState';
+import FilterTabs from '@/components/common/FilterTabs';
+import PageHeader from '@/components/common/PageHeader';
+import StarRating from '@/components/common/StarRating';
+import OfferCard from '@/components/offers/OfferCard';
 import { merchantApi } from '@/api/merchantApi';
+import { initials } from '@/lib/format';
+import { stagger } from '@/lib/motion';
 import type { UserProfile } from '@/types/user';
-import type { Offer } from '@/types/offer';
-import type { Review } from '@/types/review'; // Ajustez le chemin vers votre type Review si nécessaire
 
-export const MerchantsPage: React.FC = () => {
-  const [merchants, setMerchants] = useState<UserProfile[]>([]);
-  const [filteredMerchants, setFilteredMerchants] = useState<UserProfile[]>([]);
-  const [selectedMerchant, setSelectedMerchant] = useState<UserProfile | null>(null);
+type Tab = 'OFFERS' | 'REVIEWS';
 
-  const [offers, setOffers] = useState<Offer[]>([]);
-  const [reviews, setReviews] = useState<Review[]>([]);
-  const [averageRating, setAverageRating] = useState<number>(0);
-
+export function MerchantsPage() {
+  const [selected, setSelected] = useState<UserProfile | null>(null);
   const [searchTerm, setSearchTerm] = useState('');
-  const [cityFilter, setCityFilter] = useState('');
-  const [loading, setLoading] = useState(false);
+  const [city, setCity] = useState('ALL');
+  const [tab, setTab] = useState<Tab>('OFFERS');
 
-  // 1. Charger tous les profils au montage du composant
-  useEffect(() => {
-    const fetchMerchants = async () => {
-      try {
-        setLoading(true);
-        const data = await merchantApi.getAllProfiles();
-        setMerchants(data);
-        setFilteredMerchants(data);
-      } catch (error) {
-        console.error("Erreur lors du chargement des marchands", error);
-      } finally {
-        setLoading(false);
-      }
-    };
+  // Vue publique des commerçants : nom, ville, adresse de la boutique (jamais l'e-mail)
+  const { data: merchants = [], isLoading } = useQuery({
+    queryKey: ['merchants'],
+    queryFn: merchantApi.getAllProfiles,
+    staleTime: 60_000,
+  });
 
-    fetchMerchants();
-  }, []);
+  const cities = useMemo(() => [...new Set(merchants.map((m) => m.city).filter((c): c is string => Boolean(c)))].sort(), [merchants]);
 
-  // 2. Gérer la recherche et le filtrage en temps réel
-  useEffect(() => {
-    let result = merchants;
-    if (searchTerm) {
-      result = result.filter(m =>
-        m.firstName.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        m.lastName.toLowerCase().includes(searchTerm.toLowerCase())
-      );
-    }
-    if (cityFilter) {
-      result = result.filter(m =>
-        m.city?.toLowerCase().includes(cityFilter.toLowerCase())
-      );
-    }
-    setFilteredMerchants(result);
-  }, [searchTerm, cityFilter, merchants]);
+  const filtered = useMemo(() => {
+    const q = searchTerm.trim().toLowerCase();
+    return merchants.filter((m) => {
+      if (city !== 'ALL' && m.city !== city) return false;
+      return !q || m.firstName.toLowerCase().includes(q) || m.lastName.toLowerCase().includes(q);
+    });
+  }, [merchants, searchTerm, city]);
 
-  // 3. Charger les détails d'un marchand (offres, avis, note moyenne)
-  const handleSelectMerchant = async (merchant: UserProfile) => {
-    setSelectedMerchant(merchant);
-    try {
-      const [merchantOffers, merchantReviews, merchantRating] = await Promise.all([
-        merchantApi.getOffersByMerchant(merchant.id),
-        merchantApi.getReviewsByMerchant(merchant.id),
-        merchantApi.getAverageRating(merchant.id)
+  const { data: details, isLoading: isLoadingDetails } = useQuery({
+    queryKey: ['merchant-details', selected?.id],
+    enabled: !!selected,
+    queryFn: async () => {
+      const id = (selected as UserProfile).id;
+      const [offers, rating] = await Promise.all([
+        merchantApi.getOffersByMerchant(id).catch(() => []),
+        merchantApi.getAverageRating(id).catch(() => 0),
       ]);
-      setOffers(merchantOffers);
-      setReviews(merchantReviews);
-      setAverageRating(merchantRating);
-    } catch (error) {
-      console.error("Erreur lors du chargement des données du marchand", error);
-    }
-  };
+      // Seules les offres réellement réservables sont présentées dans le catalogue
+      const bookable = offers.filter((o) => o.status === 'AVAILABLE' && o.remainingQuantity > 0 && new Date(o.expiresAt).getTime() > Date.now());
+      return { offers: bookable, rating: typeof rating === 'number' ? rating : 0 };
+    },
+  });
+
+  if (selected) {
+    return (
+      <div className="space-y-8">
+        <button onClick={() => { setSelected(null); setTab('OFFERS'); }} className="inline-flex items-center gap-2 text-sm font-medium text-muted-foreground transition hover:text-foreground">
+          <ArrowLeft className="size-4" />
+          Tous les commerçants
+        </button>
+
+        <section className="surface flex flex-col gap-5 p-6 sm:flex-row sm:items-center">
+          <span className="grid size-20 shrink-0 place-items-center rounded-3xl bg-brand-gradient font-display text-3xl font-bold text-white shadow-lg shadow-primary/25">
+            {initials(selected.firstName, selected.lastName)}
+          </span>
+          <div className="min-w-0 flex-1 space-y-2">
+            <h1 className="font-display text-3xl font-bold">
+              {selected.firstName} {selected.lastName}
+            </h1>
+            <div className="flex flex-wrap gap-x-5 gap-y-1 text-sm text-muted-foreground">
+              {(selected.address || selected.city) && (
+                <span className="flex items-center gap-1.5">
+                  <MapPin className="size-4" />
+                  {[selected.address, selected.city].filter(Boolean).join(', ')}
+                </span>
+              )}
+              <span className="flex items-center gap-1.5">
+                <Phone className="size-4" />
+                {selected.phone || 'Téléphone non renseigné'}
+              </span>
+            </div>
+          </div>
+          <div className="text-center sm:text-right">
+            <p className="font-display text-4xl font-bold">{details?.rating ? details.rating.toFixed(1) : '–'}</p>
+            <StarRating value={details?.rating ?? 0} size="sm" />
+          </div>
+        </section>
+
+        <FilterTabs<Tab>
+          value={tab}
+          onChange={setTab}
+          tabs={[
+            { value: 'OFFERS', label: 'Offres disponibles', count: details?.offers.length },
+            { value: 'REVIEWS', label: 'Avis clients' },
+          ]}
+        />
+
+        {tab === 'OFFERS' &&
+          (isLoadingDetails ? (
+            <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 xl:grid-cols-3">
+              {Array.from({ length: 3 }).map((_, i) => (
+                <Skeleton key={i} className="h-72 rounded-3xl" />
+              ))}
+            </div>
+          ) : details && details.offers.length > 0 ? (
+            <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 xl:grid-cols-3">
+              {details.offers.map((offer, i) => (
+                <OfferCard key={offer.id} offer={{ ...offer, merchant: { id: selected.id, firstName: selected.firstName, lastName: selected.lastName, city: selected.city } }} index={i} />
+              ))}
+            </div>
+          ) : (
+            <EmptyState icon={Store} title="Aucune offre pour le moment" description="Ce commerçant n'a pas d'offre active. Revenez bientôt !" />
+          ))}
+
+        {tab === 'REVIEWS' && <ReviewSection merchantId={selected.id} canReview={false} />}
+      </div>
+    );
+  }
 
   return (
-    <div className="container mx-auto p-6">
-      <h1 className="text-3xl font-bold mb-6">Découverte des Marchands &amp; Paniers Solidaires</h1>
+    <div className="space-y-8">
+      <PageHeader title="Nos commerçants partenaires" description="Découvrez les commerces près de chez vous, leurs offres et les avis de la communauté." />
 
-      {!selectedMerchant ? (
-        <div>
-          {/* Barre de recherche et filtres */}
-          <div className="flex gap-4 mb-6">
-            <input
-              type="text"
-              placeholder="Rechercher par nom..."
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-              className="border p-2 rounded w-1/3"
-            />
-            <input
-              type="text"
-              placeholder="Filtrer par ville..."
-              value={cityFilter}
-              onChange={(e) => setCityFilter(e.target.value)}
-              className="border p-2 rounded w-1/3"
-            />
-          </div>
-
-          {loading ? (
-            <p>Chargement des marchands...</p>
-          ) : (
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-              {filteredMerchants.map((merchant) => (
-                <div
-                  key={merchant.id}
-                  onClick={() => handleSelectMerchant(merchant)}
-                  className="border p-4 rounded-lg shadow hover:shadow-lg cursor-pointer transition bg-white"
-                >
-                  <h3 className="text-xl font-semibold">{merchant.firstName} {merchant.lastName}</h3>
-                  <p className="text-gray-600">📍 {merchant.city || 'Ville non spécifiée'}</p>
-                  <p className="text-gray-500 text-sm mt-2">{merchant.address}</p>
-                </div>
-              ))}
-            </div>
-          )}
+      <div className="space-y-4">
+        <div className="relative max-w-xl">
+          <Search className="absolute left-4 top-1/2 size-5 -translate-y-1/2 text-muted-foreground" />
+          <Input placeholder="Rechercher un commerçant par nom…" value={searchTerm} onChange={(e) => setSearchTerm(e.target.value)} className="h-13 rounded-2xl border-2 bg-card pl-12 text-base shadow-sm" />
         </div>
+        {cities.length > 0 && (
+          <FilterTabs<string>
+            value={city}
+            onChange={setCity}
+            tabs={[{ value: 'ALL', label: 'Toutes les villes' }, ...cities.map((c) => ({ value: c, label: c }))]}
+          />
+        )}
+      </div>
+
+      {isLoading ? (
+        <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 xl:grid-cols-3">
+          {Array.from({ length: 6 }).map((_, i) => (
+            <Skeleton key={i} className="h-40 rounded-3xl" />
+          ))}
+        </div>
+      ) : filtered.length === 0 ? (
+        <EmptyState icon={Store} title="Aucun commerçant trouvé" description="Essayez un autre nom ou une autre ville." />
       ) : (
-        <div>
-          {/* Bouton retour */}
-          <button
-            onClick={() => setSelectedMerchant(null)}
-            className="mb-6 bg-gray-200 px-4 py-2 rounded hover:bg-gray-300 transition"
-          >
-            ← Retour à la liste des marchands
-          </button>
-
-          {/* En-tête du Marchand sélectionné */}
-          <div className="bg-white p-6 rounded-lg shadow mb-6 border">
-            <h2 className="text-2xl font-bold">{selectedMerchant.firstName} {selectedMerchant.lastName}</h2>
-            <p className="text-gray-600">📍 {selectedMerchant.address}, {selectedMerchant.city}</p>
-            <p className="text-gray-600">📞 {selectedMerchant.phone || 'Non renseigné'}</p>
-            <div className="mt-3 flex items-center gap-2">
-              <span className="text-yellow-500 font-bold text-lg">★ {averageRating.toFixed(1)} / 5</span>
-              <span className="text-gray-500 text-sm">({reviews.length} avis)</span>
-            </div>
-          </div>
-
-          {/* Catalogue des offres du marchand */}
-          <h3 className="text-xl font-semibold mb-4">Catalogue des offres disponibles</h3>
-          {offers.length === 0 ? (
-            <p className="text-gray-500 mb-6">Ce marchand n'a aucune offre active pour le moment.</p>
-          ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 mb-8">
-              {offers.map((offer) => (
-                <div key={offer.id} className="border p-4 rounded shadow bg-white">
-                  {offer.imageUrl && (
-                    <img src={offer.imageUrl} alt={offer.title || 'Offre'} className="w-full h-40 object-cover rounded mb-2" />
-                  )}
-                  <h4 className="font-bold text-lg">{offer.title}</h4>
-                  <p className="text-gray-600 text-sm mb-2">{offer.description}</p>
-                  <div className="flex justify-between items-center">
-                    <div>
-                      <span className="line-through text-gray-400 text-sm mr-2">{offer.originalPrice} MAD</span>
-                      <span className="text-green-600 font-bold">{offer.discountedPrice} MAD</span>
-                    </div>
-                    <span className="text-xs bg-blue-100 text-blue-800 px-2 py-1 rounded">
-                      Restant : {offer.remainingQuantity}
-                    </span>
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-
-          {/* Section des Avis & Commentaires */}
-          <h3 className="text-xl font-semibold mb-4">Avis des clients</h3>
-          {reviews.length === 0 ? (
-            <p className="text-gray-500">Aucun avis pour l'instant.</p>
-          ) : (
-            <div className="space-y-3">
-              {reviews.map((review) => (
-                <div key={review.id} className="border p-4 rounded bg-white shadow-sm">
-                  <div className="flex items-center gap-2 mb-1">
-                    <span className="text-yellow-500 font-bold">{"★".repeat(review.rating)}</span>
-                    <span className="text-gray-400 text-xs">({review.rating}/5)</span>
-                  </div>
-                  <p className="text-gray-700">{review.comment}</p>
-                </div>
-              ))}
-            </div>
-          )}
+        <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 xl:grid-cols-3">
+          {filtered.map((merchant, i) => (
+            <button
+              key={merchant.id}
+              type="button"
+              onClick={() => setSelected(merchant)}
+              className="surface surface-lift reveal flex items-start gap-4 p-5 text-left"
+              style={stagger(i)}
+            >
+              <span className="grid size-14 shrink-0 place-items-center rounded-2xl bg-brand-gradient font-display text-xl font-bold text-white">
+                {initials(merchant.firstName, merchant.lastName)}
+              </span>
+              <span className="min-w-0 space-y-1">
+                <span className="block truncate font-display text-lg font-semibold">
+                  {merchant.firstName} {merchant.lastName}
+                </span>
+                <span className="flex items-center gap-1.5 text-sm text-muted-foreground">
+                  <MapPin className="size-3.5 shrink-0" />
+                  <span className="truncate">{merchant.city || 'Ville non renseignée'}</span>
+                </span>
+                {merchant.address && <span className="block truncate text-xs text-muted-foreground/80">{merchant.address}</span>}
+              </span>
+            </button>
+          ))}
         </div>
       )}
+
+      <p className="text-center text-sm text-muted-foreground">
+        Vous cherchez un panier précis ?{' '}
+        <Link to="/offers" className="font-semibold text-primary hover:underline">
+          Parcourir toutes les offres
+        </Link>
+      </p>
     </div>
   );
-};
+}
+
+export default MerchantsPage;

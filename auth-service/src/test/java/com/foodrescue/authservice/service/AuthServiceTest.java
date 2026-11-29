@@ -22,6 +22,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.web.server.ResponseStatusException;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -41,6 +42,9 @@ class AuthServiceTest {
     @Autowired
     private JwtService jwtService; // ⬅️ AJOUTÉ pour générer le partial token dans les tests
 
+    @Autowired
+    private LoginAttemptService loginAttemptService; // ⬅️ AJOUTÉ : limitation des tentatives
+
     @MockitoBean
     private UserServiceClient userServiceClient;
 
@@ -48,6 +52,13 @@ class AuthServiceTest {
     void setUp() {
         userRepository.deleteAll();
         Mockito.reset(userServiceClient);
+    }
+
+    private RegisterRequest registerRequest(String email, String password) {
+        return RegisterRequest.builder()
+                .firstName("Test").lastName("User")
+                .email(email).password(password)
+                .role(Role.CONSUMER).build();
     }
 
     // ==========================================
@@ -105,6 +116,89 @@ class AuthServiceTest {
         assertTrue(exception.getMessage().contains("existe déjà"));
     }
 
+    @Test
+    @DisplayName("Register : l'e-mail déjà utilisé donne un 409")
+    void register_shouldReturn409IfEmailExists() {
+        authService.register(registerRequest("dup@test.com", "pass123"));
+
+        ResponseStatusException ex = assertThrows(ResponseStatusException.class,
+                () -> authService.register(registerRequest("dup@test.com", "pass123")));
+
+        assertEquals(409, ex.getStatusCode().value());
+    }
+
+    // ==========================================
+    // 🆕 Inscription : validations côté serveur
+    // ==========================================
+    @Test
+    @DisplayName("Register : le rôle ADMIN ne peut pas être choisi à l'inscription (403)")
+    void register_shouldRejectAdminRole() {
+        RegisterRequest request = RegisterRequest.builder()
+                .firstName("Eve").lastName("Pirate")
+                .email("eve@test.com").password("pass123")
+                .role(Role.ADMIN).build();
+
+        ResponseStatusException ex = assertThrows(ResponseStatusException.class, () -> authService.register(request));
+
+        assertEquals(403, ex.getStatusCode().value());
+        assertTrue(userRepository.findByEmail("eve@test.com").isEmpty());
+    }
+
+    @Test
+    @DisplayName("Register : e-mail absent ou vide → 400")
+    void register_shouldRejectBlankEmail() {
+        ResponseStatusException missing = assertThrows(ResponseStatusException.class,
+                () -> authService.register(registerRequest(null, "pass123")));
+        ResponseStatusException blank = assertThrows(ResponseStatusException.class,
+                () -> authService.register(registerRequest("   ", "pass123")));
+
+        assertEquals(400, missing.getStatusCode().value());
+        assertEquals(400, blank.getStatusCode().value());
+    }
+
+    @Test
+    @DisplayName("Register : mot de passe trop court ou absent → 400")
+    void register_shouldRejectWeakPassword() {
+        ResponseStatusException tooShort = assertThrows(ResponseStatusException.class,
+                () -> authService.register(registerRequest("short@test.com", "12345")));
+        ResponseStatusException missing = assertThrows(ResponseStatusException.class,
+                () -> authService.register(registerRequest("none@test.com", null)));
+
+        assertEquals(400, tooShort.getStatusCode().value());
+        assertTrue(tooShort.getReason().contains("au moins 6 caractères"));
+        assertEquals(400, missing.getStatusCode().value());
+        assertTrue(userRepository.findByEmail("short@test.com").isEmpty());
+    }
+
+    @Test
+    @DisplayName("Register : sans rôle précisé, le compte est CONSUMER")
+    void register_shouldDefaultToConsumer() {
+        RegisterRequest request = RegisterRequest.builder()
+                .firstName("Def").lastName("Ault")
+                .email("default@test.com").password("pass123").build();
+
+        AuthResponse response = authService.register(request);
+
+        assertEquals("CONSUMER", response.getRole());
+    }
+
+    @Test
+    @DisplayName("Register : si le profil ne peut pas être créé, le compte est annulé (503) et l'e-mail reste réutilisable")
+    void register_shouldRollbackWhenProfileCreationFails() {
+        Mockito.when(userServiceClient.createProfile(ArgumentMatchers.any()))
+                .thenThrow(new RuntimeException("Read timed out"));
+
+        ResponseStatusException ex = assertThrows(ResponseStatusException.class,
+                () -> authService.register(registerRequest("retry@test.com", "pass123")));
+
+        assertEquals(503, ex.getStatusCode().value());
+        assertTrue(userRepository.findByEmail("retry@test.com").isEmpty());
+
+        // Le service revient : le même e-mail peut s'inscrire
+        Mockito.reset(userServiceClient);
+        assertNotNull(authService.register(registerRequest("retry@test.com", "pass123")).getToken());
+    }
+
     // ==========================================
     // Test 3 : Connexion sans MFA
     // ==========================================
@@ -123,6 +217,7 @@ class AuthServiceTest {
         AuthResponse response = authService.login(loginRequest);
 
         assertNotNull(response.getToken());
+        assertNotNull(response.getId());
         assertFalse(response.isMfaRequired());
         assertNull(response.getPartialToken());
     }
@@ -143,6 +238,48 @@ class AuthServiceTest {
                 .email("bob@test.com").password("MAUVAIS").build();
 
         assertThrows(Exception.class, () -> authService.login(loginRequest));
+        loginAttemptService.reset("bob@test.com");
+    }
+
+    // ==========================================
+    // 🆕 Connexion : limitation des tentatives (anti force brute)
+    // ==========================================
+    @Test
+    @DisplayName("Login : après 5 échecs, le compte est bloqué (429) même avec le bon mot de passe")
+    void login_shouldLockAccountAfterRepeatedFailures() {
+        authService.register(registerRequest("lock@test.com", "pass123"));
+        LoginRequest wrong = LoginRequest.builder().email("lock@test.com").password("MAUVAIS").build();
+        LoginRequest correct = LoginRequest.builder().email("lock@test.com").password("pass123").build();
+
+        for (int i = 0; i < 5; i++) {
+            assertThrows(Exception.class, () -> authService.login(wrong));
+        }
+
+        ResponseStatusException locked = assertThrows(ResponseStatusException.class, () -> authService.login(correct));
+        assertEquals(429, locked.getStatusCode().value());
+
+        // Une fois le blocage levé, la connexion fonctionne à nouveau
+        loginAttemptService.reset("lock@test.com");
+        assertNotNull(authService.login(correct).getToken());
+    }
+
+    @Test
+    @DisplayName("Login : une connexion réussie remet le compteur d'échecs à zéro")
+    void login_shouldResetFailuresAfterSuccess() {
+        authService.register(registerRequest("reset@test.com", "pass123"));
+        LoginRequest wrong = LoginRequest.builder().email("reset@test.com").password("MAUVAIS").build();
+        LoginRequest correct = LoginRequest.builder().email("reset@test.com").password("pass123").build();
+
+        for (int i = 0; i < 4; i++) {
+            assertThrows(Exception.class, () -> authService.login(wrong));
+        }
+        assertNotNull(authService.login(correct).getToken()); // 4 échecs seulement : pas bloqué, et compteur remis à zéro
+
+        for (int i = 0; i < 4; i++) {
+            assertThrows(Exception.class, () -> authService.login(wrong));
+        }
+        assertNotNull(authService.login(correct).getToken());
+        loginAttemptService.reset("reset@test.com");
     }
 
     // ==========================================
@@ -230,8 +367,63 @@ class AuthServiceTest {
                 new MfaValidateRequest(loginResponse.getPartialToken(), codeForValidate));
 
         assertNotNull(finalResponse.getToken(), "Token final présent");
+        assertNotNull(finalResponse.getId());
         assertFalse(finalResponse.isMfaRequired(), "MFA validé");
         assertEquals("dora@test.com", finalResponse.getEmail());
+    }
+
+    @Test
+    @DisplayName("MFA Setup : refusé si la MFA est déjà active")
+    void mfaSetup_shouldFailIfAlreadyEnabled() {
+        authService.register(registerRequest("already@test.com", "pass123"));
+        String secret = authService.mfaSetup("already@test.com").getSecret();
+        authService.mfaVerify("already@test.com", new MfaVerifyRequest(testMfaHelper.generateCurrentCode(secret, 30)));
+
+        RuntimeException ex = assertThrows(RuntimeException.class, () -> authService.mfaSetup("already@test.com"));
+
+        assertTrue(ex.getMessage().contains("déjà active"));
+    }
+
+    @Test
+    @DisplayName("MFA Validate : un même code ne peut pas être rejoué dans la même fenêtre de 30 s")
+    void mfaValidate_shouldRejectReplayedCode() {
+        authService.register(registerRequest("replay@test.com", "pass123"));
+        String secret = authService.mfaSetup("replay@test.com").getSecret();
+        authService.mfaVerify("replay@test.com", new MfaVerifyRequest(testMfaHelper.generateCurrentCode(secret, 30)));
+        String partial = authService.login(LoginRequest.builder().email("replay@test.com").password("pass123").build()).getPartialToken();
+        String code = testMfaHelper.generateCurrentCode(secret, 30);
+
+        assertNotNull(authService.mfaValidate(new MfaValidateRequest(partial, code)).getToken());
+
+        RuntimeException ex = assertThrows(RuntimeException.class,
+                () -> authService.mfaValidate(new MfaValidateRequest(partial, code)));
+        assertTrue(ex.getMessage().contains("déjà été utilisé"));
+    }
+
+    // ==========================================
+    // 🆕 MFA : limitation des tentatives sur le code à 6 chiffres
+    // ==========================================
+    @Test
+    @DisplayName("MFA Validate : après 5 codes erronés, la validation est bloquée (429) même avec le bon code")
+    void mfaValidate_shouldLockAfterRepeatedWrongCodes() {
+        authService.register(registerRequest("mfalock@test.com", "pass123"));
+        String secret = authService.mfaSetup("mfalock@test.com").getSecret();
+        authService.mfaVerify("mfalock@test.com", new MfaVerifyRequest(testMfaHelper.generateCurrentCode(secret, 30)));
+        String partial = authService.login(LoginRequest.builder().email("mfalock@test.com").password("pass123").build()).getPartialToken();
+
+        for (int i = 0; i < 5; i++) {
+            RuntimeException ex = assertThrows(RuntimeException.class,
+                    () -> authService.mfaValidate(new MfaValidateRequest(partial, "00000" + 0)));
+            assertTrue(ex.getMessage().contains("Code MFA invalide"));
+        }
+
+        String goodCode = testMfaHelper.generateCurrentCode(secret, 30);
+        ResponseStatusException locked = assertThrows(ResponseStatusException.class,
+                () -> authService.mfaValidate(new MfaValidateRequest(partial, goodCode)));
+        assertEquals(429, locked.getStatusCode().value());
+
+        loginAttemptService.reset("mfa:mfalock@test.com");
+        assertNotNull(authService.mfaValidate(new MfaValidateRequest(partial, goodCode)).getToken());
     }
 
     // ==========================================
@@ -253,6 +445,17 @@ class AuthServiceTest {
                 () -> authService.mfaVerify("invalid@test.com", verifyRequest));
     }
 
+    @Test
+    @DisplayName("MFA Verify : doit échouer si le setup n'a pas été fait")
+    void mfaVerify_shouldFailWithoutSetup() {
+        authService.register(registerRequest("nosetup@test.com", "pass123"));
+
+        RuntimeException ex = assertThrows(RuntimeException.class,
+                () -> authService.mfaVerify("nosetup@test.com", new MfaVerifyRequest("123456")));
+
+        assertTrue(ex.getMessage().contains("n'a pas été initialisé"));
+    }
+
     // ==========================================
     // Test 9 : MFA Validate avec token invalide
     // ==========================================
@@ -262,6 +465,18 @@ class AuthServiceTest {
         MfaValidateRequest request = new MfaValidateRequest("token_bidon_invalide", "123456");
 
         assertThrows(RuntimeException.class, () -> authService.mfaValidate(request));
+    }
+
+    @Test
+    @DisplayName("MFA Validate : un token complet (non partiel) est refusé")
+    void mfaValidate_shouldRejectFullToken() {
+        authService.register(registerRequest("fulltoken@test.com", "pass123"));
+        String fullToken = authService.login(LoginRequest.builder().email("fulltoken@test.com").password("pass123").build()).getToken();
+
+        RuntimeException ex = assertThrows(RuntimeException.class,
+                () -> authService.mfaValidate(new MfaValidateRequest(fullToken, "123456")));
+
+        assertTrue(ex.getMessage().contains("Token partiel invalide"));
     }
 
     // ==========================================
@@ -286,6 +501,7 @@ class AuthServiceTest {
                 .email("sus@test.com").password("pass123").build();
 
         assertThrows(Exception.class, () -> authService.login(loginRequest));
+        loginAttemptService.reset("sus@test.com");
     }
 
     // ==========================================
@@ -312,6 +528,7 @@ class AuthServiceTest {
         User user = userRepository.findByEmail("pass@test.com").orElseThrow();
         // On vérifie que le mot de passe a été modifié
         assertNotEquals("oldPass123", user.getPassword());
+        assertNotNull(authService.login(LoginRequest.builder().email("pass@test.com").password("newPass456").build()).getToken());
     }
 
     // ==========================================
@@ -332,6 +549,31 @@ class AuthServiceTest {
 
         assertThrows(RuntimeException.class,
                 () -> authService.updatePassword("pass2@test.com", updateReq));
+    }
+
+    @Test
+    @DisplayName("Update Password : le nouveau mot de passe doit respecter la règle de longueur (400)")
+    void updatePassword_shouldRejectWeakNewPassword() {
+        authService.register(registerRequest("pass3@test.com", "oldPass123"));
+
+        UpdatePasswordRequest updateReq = new UpdatePasswordRequest();
+        updateReq.setOldPassword("oldPass123");
+        updateReq.setNewPassword("abc");
+
+        ResponseStatusException ex = assertThrows(ResponseStatusException.class,
+                () -> authService.updatePassword("pass3@test.com", updateReq));
+
+        assertEquals(400, ex.getStatusCode().value());
+    }
+
+    @Test
+    @DisplayName("Update Password : utilisateur introuvable")
+    void updatePassword_shouldFailForUnknownUser() {
+        UpdatePasswordRequest updateReq = new UpdatePasswordRequest();
+        updateReq.setOldPassword("x");
+        updateReq.setNewPassword("newPass456");
+
+        assertThrows(RuntimeException.class, () -> authService.updatePassword("inconnu@test.com", updateReq));
     }
 
     // ==========================================

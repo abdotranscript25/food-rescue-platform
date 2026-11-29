@@ -7,6 +7,7 @@ const axiosClient = axios.create({
     'Content-Type': 'application/json',
   },
   withCredentials: true, // ⬅️ TRÈS IMPORTANT : Permet d'envoyer les cookies HttpOnly automatiquement
+  timeout: 20000, // ⬅️ AJOUT : une requête qui ne répond pas ne bloque plus indéfiniment l'interface
 });
 
 // ❌ On supprime l'intercepteur de requête (plus besoin d'ajouter le Bearer token manuellement)

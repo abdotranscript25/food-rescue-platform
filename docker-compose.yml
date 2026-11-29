@@ -122,6 +122,22 @@ services:
       - foodrescue-network
     restart: unless-stopped
 
+  # AJOUT : Base de données pour les livraisons
+  postgres-deliveries:
+    image: postgres:16
+    container_name: postgres-deliveries
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: foodrescue_deliveries
+    ports:
+      - "5439:5432"
+    volumes:
+      - postgres-deliveries-data:/var/lib/postgresql/data
+    networks:
+      - foodrescue-network
+    restart: unless-stopped
+
   # ================================
   # Microservices métier
   # ================================
@@ -215,9 +231,16 @@ services:
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres-users:5432/foodrescue_users
       SPRING_DATASOURCE_USERNAME: postgres
       SPRING_DATASOURCE_PASSWORD: postgres
+      # AJOUT : le user-service publie les profils LIVREUR vers delivery-service via RabbitMQ
+      # (sans ces variables, il visait « localhost » à l'intérieur du conteneur : inscription d'un livreur bloquée)
+      SPRING_RABBITMQ_HOST: rabbitmq
+      SPRING_RABBITMQ_PORT: 5672
+      SPRING_RABBITMQ_USERNAME: guest
+      SPRING_RABBITMQ_PASSWORD: guest
     depends_on:
       - eureka-server
       - postgres-users
+      - rabbitmq
     networks:
       - foodrescue-network
     restart: unless-stopped
@@ -275,9 +298,42 @@ services:
       SPRING_DATASOURCE_USERNAME: postgres
       SPRING_DATASOURCE_PASSWORD: postgres
       JWT_SECRET: ${JWT_SECRET}
+      # AJOUT : après un paiement réussi, payment-service publie la demande de livraison vers RabbitMQ
+      # (sans ces variables, aucune livraison n'était créée dans la version conteneurisée)
+      SPRING_RABBITMQ_HOST: rabbitmq
+      SPRING_RABBITMQ_PORT: 5672
+      SPRING_RABBITMQ_USERNAME: guest
+      SPRING_RABBITMQ_PASSWORD: guest
     depends_on:
       - eureka-server
       - postgres-payments
+      - rabbitmq
+    networks:
+      - foodrescue-network
+    restart: unless-stopped
+
+  # AJOUT : Microservice de livraison
+  delivery-service:
+    image: abdo202/delivery-service:latest
+    container_name: delivery-service
+    ports:
+      - "8088:8088"
+    env_file:
+      - .env
+    environment:
+      EUREKA_CLIENT_SERVICEURL_DEFAULTZONE: http://eureka-server:8761/eureka/
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres-deliveries:5432/foodrescue_deliveries
+      SPRING_DATASOURCE_USERNAME: postgres
+      SPRING_DATASOURCE_PASSWORD: postgres
+      SPRING_RABBITMQ_HOST: rabbitmq
+      SPRING_RABBITMQ_PORT: 5672
+      SPRING_RABBITMQ_USERNAME: guest
+      SPRING_RABBITMQ_PASSWORD: guest
+      JWT_SECRET: ${JWT_SECRET}
+    depends_on:
+      - eureka-server
+      - postgres-deliveries
+      - rabbitmq
     networks:
       - foodrescue-network
     restart: unless-stopped
@@ -299,4 +355,5 @@ volumes:
   postgres-users-data:
   postgres-products-data:
   postgres-payments-data:
+  postgres-deliveries-data:
   rabbitmq-data:

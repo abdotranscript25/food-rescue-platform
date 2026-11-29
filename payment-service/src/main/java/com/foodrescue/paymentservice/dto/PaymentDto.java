@@ -15,7 +15,7 @@ import java.time.LocalDateTime;
 public class PaymentDto {
     private Long id;
     private Long reservationId;
-    private Long clientId;
+    private String clientId;
     private Double amount;
     private String currency;
     private PaymentStatus status;

@@ -34,10 +34,15 @@ public class SecurityConfig {
                 // 2. Définir les règles d'autorisation
                 .authorizeHttpRequests(auth -> auth
                         // Routes publiques (accessibles sans token)
-                        .requestMatchers("/api/auth/**").permitAll()      // ⬅️ élargi
+                        // ⬇️ MODIFIÉ : seules les routes d'entrée sont publiques. /me, /update-password, /update-profile,
+                        // /mfa/setup et /mfa/verify exigent maintenant un token valide (avant : permitAll → erreur 500 si non connecté)
+                        .requestMatchers("/api/auth/register", "/api/auth/login", "/api/auth/logout").permitAll()
                         .requestMatchers("/error").permitAll()            // ⬅️ AJOUTER
                         .requestMatchers("/api/auth/mfa/validate").permitAll()  // AJOUT MFA
+
+                        // ⬇️ AJOUT POUR PROMETHEUS ⬇️
                         .requestMatchers("/actuator/**").permitAll()
+
                         // Toutes les autres routes nécessitent un token valide
                         .anyRequest().authenticated()
                 )

@@ -11,19 +11,15 @@ import lombok.NoArgsConstructor;
 @AllArgsConstructor
 @NoArgsConstructor
 public class RegisterRequest {
-
-    // AJOUT : firstName / lastName (au lieu de fullName)
     private String firstName;
     private String lastName;
-
     private String email;
     private String password;
     private Role role;
-
-    // AJOUT : Phone
     private String phone;
-
-    // Champs pour la synchronisation avec user-service
     private String address;
     private String city;
+
+    // ⬇️ AJOUT POUR LE LIVREUR ⬇️
+    private String vehicleType;
 }

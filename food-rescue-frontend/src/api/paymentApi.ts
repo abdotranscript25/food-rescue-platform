@@ -2,7 +2,7 @@ import axiosClient from './axiosClient';
 
 export interface PaymentRequest {
   reservationId: number;
-  clientId: number;
+  clientId: string; // ⬅️ MODIFIÉ : number -> string
   amount: number;
   paymentMethod: string;
 }
@@ -10,7 +10,7 @@ export interface PaymentRequest {
 export interface PaymentResponse {
   id: number;
   reservationId: number;
-  clientId: number;
+  clientId: string; // ⬅️ MODIFIÉ : number -> string
   amount: number;
   currency: string;
   paymentMethod: string;

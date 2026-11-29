@@ -20,7 +20,7 @@ public class Payment {
     private Long reservationId;
 
     @Column(nullable = false)
-    private Long clientId;
+    private String clientId;
 
     @Column(nullable = false)
     private Double amount;

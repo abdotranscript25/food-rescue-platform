@@ -7,8 +7,11 @@ import com.foodrescue.offerservice.entity.Offer;
 import com.foodrescue.offerservice.entity.OfferStatus;
 import com.foodrescue.offerservice.repository.OfferRepository;
 import com.foodrescue.offerservice.security.JwtService;
+import com.foodrescue.offerservice.service.OfferStockService; // ⬅️ AJOUT
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
+import org.springframework.security.core.Authentication; // ⬅️ AJOUT
+import org.springframework.security.core.GrantedAuthority; // ⬅️ AJOUT
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
 
@@ -24,6 +27,7 @@ public class OfferController {
     private final OfferRepository offerRepository; // ⬅️ Injection par constructeur
     private final ProductClient productClient;
     private final JwtService jwtService;
+    private final OfferStockService offerStockService; // ⬅️ AJOUT : mises à jour de stock atomiques
 
     private Offer enrichOfferWithProduct(Offer offer) {
         if (offer.getProductId() != null) {
@@ -106,7 +110,27 @@ public class OfferController {
     // ==========================================
 
     @PostMapping
-    public OfferDto createOffer(@RequestBody OfferDto offerDto) {
+    public OfferDto createOffer(
+            @RequestBody OfferDto offerDto,
+            Authentication authentication, // ⬅️ AJOUT
+            @RequestHeader(value = "Authorization", required = false) String authHeader // ⬅️ AJOUT
+    ) {
+        // ⬇️ AJOUT : un marchand ne peut créer des offres que pour son propre compte (l'identifiant du corps de requête n'est pas fiable)
+        if (!hasAuthority(authentication, "ROLE_ADMIN")) {
+            String callerId = extractCallerId(authHeader);
+            if (callerId == null) {
+                throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Impossible d'identifier le marchand connecté.");
+            }
+            if (offerDto.getMerchantId() != null && !offerDto.getMerchantId().isBlank()
+                    && !callerId.equals(offerDto.getMerchantId())) {
+                throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Vous ne pouvez créer des offres que pour votre propre compte.");
+            }
+            offerDto.setMerchantId(callerId);
+        }
+        // ⬇️ AJOUT : une création ne doit jamais écraser une offre existante (id envoyé dans le corps de requête)
+        offerDto.setId(null);
+        // ----------------------------------
+
         if (offerDto.getMerchantId() == null || offerDto.getMerchantId().isBlank()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Le merchantId (UUID) est obligatoire.");
         }
@@ -125,9 +149,16 @@ public class OfferController {
     }
 
     @PutMapping("/{id}")
-    public OfferDto updateOffer(@PathVariable Long id, @RequestBody OfferDto offerDetails) {
+    public OfferDto updateOffer(
+            @PathVariable Long id,
+            @RequestBody OfferDto offerDetails,
+            Authentication authentication, // ⬅️ AJOUT
+            @RequestHeader(value = "Authorization", required = false) String authHeader // ⬅️ AJOUT
+    ) {
         Offer offer = offerRepository.findById(id)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Offre introuvable"));
+
+        assertOwnerOrAdmin(offer, authentication, authHeader); // ⬅️ AJOUT : seul le marchand propriétaire peut modifier
 
         if (offerDetails.getProductId() != null) offer.setProductId(offerDetails.getProductId());
         if (offerDetails.getTitle() != null) offer.setTitle(offerDetails.getTitle());
@@ -159,9 +190,15 @@ public class OfferController {
     // ==========================================
 
     @PutMapping("/{id}/publish")
-    public OfferDto publishOffer(@PathVariable Long id) {
+    public OfferDto publishOffer(
+            @PathVariable Long id,
+            Authentication authentication, // ⬅️ AJOUT
+            @RequestHeader(value = "Authorization", required = false) String authHeader // ⬅️ AJOUT
+    ) {
         Offer offer = offerRepository.findById(id)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Offre introuvable"));
+
+        assertOwnerOrAdmin(offer, authentication, authHeader); // ⬅️ AJOUT
 
         if (offer.getStatus() != OfferStatus.DRAFT) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Seules les offres en DRAFT peuvent être publiées.");
@@ -172,45 +209,83 @@ public class OfferController {
     }
 
     @PutMapping("/{id}/cancel")
-    public OfferDto cancelOffer(@PathVariable Long id) {
+    public OfferDto cancelOffer(
+            @PathVariable Long id,
+            Authentication authentication, // ⬅️ AJOUT
+            @RequestHeader(value = "Authorization", required = false) String authHeader // ⬅️ AJOUT
+    ) {
         Offer offer = offerRepository.findById(id)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Offre introuvable"));
+
+        assertOwnerOrAdmin(offer, authentication, authHeader); // ⬅️ AJOUT
+
         offer.setStatus(OfferStatus.CANCELLED);
         return mapToDto(enrichOfferWithProduct(offerRepository.save(offer)));
     }
 
     @DeleteMapping("/{id}")
-    public void deleteOffer(@PathVariable Long id) {
+    public void deleteOffer(
+            @PathVariable Long id,
+            Authentication authentication, // ⬅️ AJOUT
+            @RequestHeader(value = "Authorization", required = false) String authHeader // ⬅️ AJOUT
+    ) {
+        // ⬇️ AJOUT : on vérifie que l'offre existe et appartient au marchand avant de la supprimer
+        Offer offer = offerRepository.findById(id)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Offre introuvable"));
+
+        assertOwnerOrAdmin(offer, authentication, authHeader);
+
         offerRepository.deleteById(id);
     }
 
     @PutMapping("/{id}/decrement")
     public OfferDto decrementStock(@PathVariable Long id, @RequestParam Integer quantity) {
-        Offer offer = offerRepository.findById(id)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Offre introuvable"));
-
-        if (offer.getRemainingQuantity() < quantity) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Stock insuffisant. Disponible : " + offer.getRemainingQuantity());
-        }
-        offer.setRemainingQuantity(offer.getRemainingQuantity() - quantity);
-        if (offer.getRemainingQuantity() == 0) offer.setStatus(OfferStatus.SOLD_OUT);
-
-        return mapToDto(enrichOfferWithProduct(offerRepository.save(offer)));
+        // ⬇️ MODIFIÉ : mise à jour atomique (verrou sur la ligne) pour éviter la survente quand deux clients réservent en même temps
+        return mapToDto(offerStockService.decrement(id, quantity));
     }
 
     @PutMapping("/{id}/increment")
     public OfferDto incrementStock(@PathVariable Long id, @RequestParam Integer quantity) {
-        Offer offer = offerRepository.findById(id)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Offre introuvable"));
+        // ⬇️ MODIFIÉ : même mécanisme atomique que decrement
+        return mapToDto(offerStockService.increment(id, quantity));
+    }
 
-        int newRemaining = offer.getRemainingQuantity() + quantity;
-        if (newRemaining > offer.getQuantity()) newRemaining = offer.getQuantity();
+    // ==========================================
+    // SÉCURITÉ (⬇️ AJOUT : contrôle de propriété)
+    // ==========================================
 
-        offer.setRemainingQuantity(newRemaining);
-        if (newRemaining > 0 && offer.getStatus() == OfferStatus.SOLD_OUT) {
-            offer.setStatus(OfferStatus.AVAILABLE);
+    private boolean hasAuthority(Authentication authentication, String... authorities) {
+        if (authentication == null) {
+            return false;
         }
-        return mapToDto(enrichOfferWithProduct(offerRepository.save(offer)));
+        for (GrantedAuthority granted : authentication.getAuthorities()) {
+            for (String authority : authorities) {
+                if (authority.equals(granted.getAuthority())) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    // Identifiant (UUID) de l'utilisateur stocké dans le JWT, comme pour /my-offers
+    private String extractCallerId(String authHeader) {
+        if (authHeader != null && authHeader.startsWith("Bearer ")) {
+            try {
+                return jwtService.extractUserId(authHeader.substring(7));
+            } catch (Exception ignored) {}
+        }
+        return null;
+    }
+
+    private void assertOwnerOrAdmin(Offer offer, Authentication authentication, String authHeader) {
+        if (hasAuthority(authentication, "ROLE_ADMIN")) {
+            return;
+        }
+        String callerId = extractCallerId(authHeader);
+        if (callerId == null || !callerId.equals(offer.getMerchantId())) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Cette offre ne vous appartient pas.");
+        }
     }
 
     // ==========================================

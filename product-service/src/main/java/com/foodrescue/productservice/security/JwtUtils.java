@@ -41,6 +41,20 @@ public class JwtUtils {
         return claims.getSubject();
     }
 
+    // ⬇️ AJOUT : identifiant (UUID) de l'utilisateur stocké dans le claim "userId" (comme dans les autres services)
+    public String getUserIdFromJwtToken(String token) {
+        try {
+            Claims claims = Jwts.parserBuilder()
+                    .setSigningKey(getSigningKey())
+                    .build()
+                    .parseClaimsJws(token)
+                    .getBody();
+            return claims.get("userId", String.class);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
     // ⬇️ NOUVELLE MÉTHODE : Extraire les rôles depuis le claim "roles"
     public List<String> getRolesFromJwtToken(String token) {
         try {

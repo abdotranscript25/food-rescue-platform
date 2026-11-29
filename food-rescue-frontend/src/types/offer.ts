@@ -12,6 +12,7 @@ export interface Offer {
   merchantId: string; // 👈 Modifié en string (UUID)
   title: string | null;
   description: string | null;
+  imageUrl?: string | null; // ⬅️ AJOUT : renvoyé par offer-service (image du produit)
   originalPrice: number;
   discountedPrice: number;
   quantity: number;

@@ -19,7 +19,19 @@ public class UserProfileDto {
     private String phone;
     private String address;
     private String city;
+
+    // ⬇️ AJOUT POUR LA GÉOLOCALISATION
+    private Double latitude;
+    private Double longitude;
+    // ------------------------------
+
     private String role;
+
+    // --- AJOUTS POUR LE RÔLE DRIVER ---
+    private String vehicleType;
+    private Boolean isAvailable;
+    // ----------------------------------
+
     private LocalDateTime createdAt;
     private LocalDateTime updatedAt;
 }

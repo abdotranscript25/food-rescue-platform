@@ -12,6 +12,9 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.server.ResponseStatusException; // ⬅️ AJOUT
+
+import java.util.Map; // ⬅️ AJOUT
 
 @RestController
 @RequestMapping("/api/payments")
@@ -25,7 +28,7 @@ public class PaymentController {
     private String stripeWebhookSecret;
 
     @PostMapping
-    public ResponseEntity<PaymentDto> processPayment(@RequestBody PaymentRequest request) {
+    public ResponseEntity<?> processPayment(@RequestBody PaymentRequest request) { // ⬅️ MODIFIÉ : ResponseEntity<?> pour pouvoir renvoyer un message d'erreur
         try {
             String checkoutUrl = paymentService.processPayment(
                     request.getReservationId(),
@@ -40,6 +43,10 @@ public class PaymentController {
             dto.setCheckoutUrl(checkoutUrl); // Ajout de l'URL Stripe
 
             return ResponseEntity.ok(dto);
+        } catch (ResponseStatusException e) {
+            // ⬇️ AJOUT : refus métier (réservation non payable, déjà payée...) avec message lisible côté frontend
+            return ResponseEntity.status(e.getStatusCode())
+                    .body(Map.of("message", e.getReason() != null ? e.getReason() : "Paiement impossible."));
         } catch (Exception e) {
             return ResponseEntity.internalServerError().build();
         }
@@ -50,16 +57,28 @@ public class PaymentController {
     public ResponseEntity<String> handleStripeWebhook(
             @RequestBody String payload,
             @RequestHeader("Stripe-Signature") String sigHeader) {
-        try {
-            Event event = Webhook.constructEvent(payload, sigHeader, stripeWebhookSecret);
 
+        // ⬇️ MODIFIÉ : signature invalide → 400 (Stripe ne doit pas réessayer)
+        Event event;
+        try {
+            event = Webhook.constructEvent(payload, sigHeader, stripeWebhookSecret);
+        } catch (Exception e) {
+            return ResponseEntity.status(HttpStatus.BAD_REQUEST).body("Erreur Webhook: " + e.getMessage());
+        }
+
+        try {
             if ("checkout.session.completed".equals(event.getType())) {
                 Session session = (Session) event.getDataObjectDeserializer().getObject().get();
                 paymentService.confirmPayment(session.getId());
+            } else if ("checkout.session.expired".equals(event.getType())) {
+                // ⬇️ AJOUT : session de paiement abandonnée → la réservation est annulée et le stock remis en vente
+                Session session = (Session) event.getDataObjectDeserializer().getObject().get();
+                paymentService.handleExpiredSession(session.getId());
             }
             return ResponseEntity.ok("Webhook reçu");
         } catch (Exception e) {
-            return ResponseEntity.status(HttpStatus.BAD_REQUEST).body("Erreur Webhook: " + e.getMessage());
+            // ⬇️ MODIFIÉ : erreur de traitement → 500 pour que Stripe réessaie plus tard (le traitement est idempotent)
+            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body("Erreur Webhook: " + e.getMessage());
         }
     }
 

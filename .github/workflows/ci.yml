@@ -51,6 +51,17 @@ jobs:
           severity: 'CRITICAL,HIGH'
           exit-code: '0' # Mode informatif : ne bloque pas la pipeline pour l'instant
           format: 'table'
+          output: 'trivy-fs-report.txt' # ⬅️ AJOUT : Génère le fichier rapport
+      # ⬆️ FIN DE L'AJOUT ⬆️
+
+      # ⬇️ AJOUT : Téléchargement du rapport Trivy FS ⬇️
+      - name: Upload Trivy FS report
+        if: always()
+        uses: actions/upload-artifact@50769540e7f4bd5e21e526ee35c689e35e0d6874 # v4.4.0
+        with:
+          name: trivy-fs-report
+          path: trivy-fs-report.txt
+          retention-days: 7
       # ⬆️ FIN DE L'AJOUT ⬆️
 
       - name: Set up Java 21
@@ -126,6 +137,7 @@ jobs:
           - product-service
           - notification-service
           - payment-service
+          - delivery-service # ⬅️ AJOUT DU NOUVEAU MICROSERVICE
 
     steps:
       - name: Checkout Code
@@ -191,6 +203,17 @@ jobs:
           ignore-unfixed: true
           vuln-type: 'os,library'
           severity: 'CRITICAL,HIGH'
+          output: 'trivy-${{ matrix.service }}-image-report.txt' # ⬅️ AJOUT : Génère le fichier rapport
+
+      # ⬇️ AJOUT : Téléchargement du rapport Trivy Image ⬇️
+      - name: Upload Trivy Image report
+        if: always()
+        uses: actions/upload-artifact@50769540e7f4bd5e21e526ee35c689e35e0d6874 # v4.4.0
+        with:
+          name: trivy-image-report-${{ matrix.service }}
+          path: trivy-${{ matrix.service }}-image-report.txt
+          retention-days: 7
+      # ⬆️ FIN DE L'AJOUT ⬆️
 
       # Push uniquement depuis main, après tests + Quality Gate + scan
       - name: Push Docker Image

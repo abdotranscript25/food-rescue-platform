@@ -53,6 +53,13 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             return;
         }
 
+        // ⬇️ AJOUT : un token « partiel » (mot de passe validé, MFA pas encore) ne donne accès à rien :
+        // il sert uniquement à /api/auth/mfa/validate (où il est envoyé dans le corps de la requête).
+        if (jwtService.isPartialToken(jwt)) {
+            filterChain.doFilter(request, response);
+            return;
+        }
+
         // 5. Si on a un email et que l'utilisateur n'est pas déjà authentifié
         if (userEmail != null && SecurityContextHolder.getContext().getAuthentication() == null) {
 

@@ -1,172 +1,169 @@
-import { useState, useEffect } from 'react';
-import {
-  CheckCircle2,
-  ShoppingBag,
-  User,
-  Loader2,
-  AlertCircle,
-  Clock,
-  CalendarCheck
-} from 'lucide-react';
-import { Card, CardContent } from '@/components/ui/card';
+import { useState } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { CalendarCheck, CheckCircle2, Clock, ShoppingBag } from 'lucide-react';
+import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
-import { Badge } from '@/components/ui/badge';
-import { useAuthStore } from '@/store/authStore';
+import { Skeleton } from '@/components/ui/skeleton';
+import ConfirmDialog from '@/components/common/ConfirmDialog';
+import EmptyState from '@/components/common/EmptyState';
+import FilterTabs from '@/components/common/FilterTabs';
+import PageHeader from '@/components/common/PageHeader';
+import StatusBadge from '@/components/common/StatusBadge';
 import { reservationApi } from '@/api/reservationApi';
+import { getErrorMessage, getErrorStatus } from '@/lib/errors';
+import { formatDateTime, formatMAD, initials } from '@/lib/format';
+import { stagger } from '@/lib/motion';
+import { useAuthStore } from '@/store/authStore';
 
-interface ReservationItem {
-  id: number;
-  quantity: number;
-  status: 'PENDING' | 'CONFIRMED' | 'COMPLETED' | 'CANCELLED' | 'EXPIRED';
-  reservationDate: string;
-  consumerId: string; // UUID String
-  consumer?: {
-    firstName: string;
-    lastName: string;
-    email: string;
-  };
-  offer?: {
-    title: string;
-    discountedPrice: number;
-  };
-}
+type Filter = 'TODO' | 'PENDING' | 'DONE' | 'CANCELLED';
+
+const GROUPS: Record<Filter, string[]> = {
+  TODO: ['CONFIRMED'],
+  PENDING: ['PENDING'],
+  DONE: ['COMPLETED'],
+  CANCELLED: ['CANCELLED', 'EXPIRED'],
+};
 
 export default function MerchantReservationsPage() {
-  const merchantIdFromStore = useAuthStore((state: any) => state.id || state.merchantId);
-  const email = useAuthStore((state: any) => state.email);
+  const merchantIdFromStore = useAuthStore((state) => state.id);
+  const queryClient = useQueryClient();
 
   // Utilisation directe du GUID sous forme de String
   const merchantId = merchantIdFromStore ? String(merchantIdFromStore) : null;
 
-  const [reservations, setReservations] = useState<ReservationItem[]>([]);
-  const [isLoading, setIsLoading] = useState<boolean>(true);
-  const [error, setError] = useState<string | null>(null);
+  const [filter, setFilter] = useState<Filter>('TODO');
+  const [toComplete, setToComplete] = useState<number | null>(null);
 
-  const fetchMerchantReservations = async () => {
-    if (!merchantId) {
-      setError("Identifiant du commerçant introuvable dans la session.");
-      setIsLoading(false);
-      return;
-    }
-
-    try {
-      setIsLoading(true);
-      setError(null);
-
-      const data = await reservationApi.getReservationsByMerchant(merchantId);
-      setReservations(Array.isArray(data) ? (data as unknown as ReservationItem[]) : []);
-    } catch (err: any) {
-      console.error("Erreur lors de la récupération des réservations commerçant", err);
-      if (err.response?.status === 404) {
-        setReservations([]);
-      } else if (err.response?.status === 403) {
-        setError("Accès refusé (403). Vérifiez que vous êtes bien connecté en tant que commerçant avec les bons droits.");
-      } else {
-        setError("Impossible de charger les réservations depuis le serveur.");
+  // « Temps réel » : la liste se rafraîchit toute seule toutes les 20 secondes
+  const { data: reservations = [], isLoading, error } = useQuery({
+    queryKey: ['merchant-reservations', merchantId],
+    queryFn: async () => {
+      try {
+        return await reservationApi.getReservationsByMerchant(merchantId as string);
+      } catch (err) {
+        if (getErrorStatus(err) === 404) return [];
+        throw err;
       }
-    } finally {
-      setIsLoading(false);
-    }
-  };
+    },
+    enabled: !!merchantId,
+    refetchInterval: 20_000,
+  });
 
-  useEffect(() => {
-    fetchMerchantReservations();
-  }, [merchantId]);
+  const completeMutation = useMutation({
+    mutationFn: (id: number) => reservationApi.completeReservation(id),
+    onSuccess: async () => {
+      toast.success('Retrait validé. Merci !');
+      setToComplete(null);
+      await queryClient.invalidateQueries({ queryKey: ['merchant-reservations', merchantId] });
+    },
+    onError: (err: unknown) => {
+      setToComplete(null);
+      toast.error(getErrorMessage(err, 'Erreur lors de la validation du retrait.'));
+    },
+  });
 
-  const handleComplete = async (id: number) => {
-    try {
-      await reservationApi.completeReservation(id);
-      fetchMerchantReservations();
-    } catch (err) {
-      console.error("Erreur lors de la validation du retrait", err);
-    }
-  };
+  const sorted = [...reservations].sort((a, b) => new Date(b.reservationDate).getTime() - new Date(a.reservationDate).getTime());
+  const inGroup = (status: string, group: Filter) => GROUPS[group].includes(status?.toUpperCase());
+  const visible = sorted.filter((r) => inGroup(r.status, filter));
+
+  const errorStatus = getErrorStatus(error);
 
   return (
-    <div className="space-y-6 pb-12">
-      <div className="flex flex-col gap-2">
-        <h1 className="text-2xl font-extrabold tracking-tight text-gray-900 flex items-center gap-2">
-          <CalendarCheck className="w-7 h-7 text-emerald-600" />
-          Suivi des Réservations Clients
-        </h1>
-        <p className="text-sm text-gray-500">
-          Visualisez en temps réel les paniers réservés sur vos offres et validez les retraits en boutique.
-        </p>
-      </div>
+    <div className="space-y-8">
+      <PageHeader title="Réservations clients" description="Les paniers réservés sur vos offres. Validez les retraits en boutique au fil de l'eau." />
 
-      {isLoading ? (
-        <div className="flex flex-col justify-center items-center py-20 space-y-3">
-          <Loader2 className="w-8 h-8 animate-spin text-emerald-600" />
-          <p className="text-xs text-gray-400">Chargement des réservations en cours...</p>
-        </div>
-      ) : error ? (
-        <div className="p-4 bg-red-50 text-red-700 rounded-xl flex items-center gap-2 text-sm border border-red-200">
-          <AlertCircle className="w-5 h-5 shrink-0" />
-          <span>{error}</span>
-        </div>
-      ) : reservations.length === 0 ? (
-        <Card className="border-dashed border-2 border-gray-200 bg-white shadow-none">
-          <CardContent className="py-16 text-center space-y-3">
-            <div className="w-12 h-12 bg-gray-50 rounded-full flex items-center justify-center mx-auto text-gray-400">
-              <ShoppingBag className="w-6 h-6" />
-            </div>
-            <p className="text-gray-700 font-semibold text-base">Aucune réservation active pour le moment.</p>
-            <p className="text-xs text-gray-400 max-w-sm mx-auto">
-              Dès qu'un client réservera l'un de vos paniers, sa commande s'affichera ici instantanément.
-            </p>
-          </CardContent>
-        </Card>
-      ) : (
-        <div className="grid grid-cols-1 gap-4">
-          {reservations.map((res) => (
-            <Card key={res.id} className="border border-gray-100 shadow-sm hover:shadow-md transition-shadow bg-white">
-              <CardContent className="p-6 flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
-                <div className="space-y-1">
-                  <div className="flex items-center gap-2">
-                    <span className="font-bold text-gray-900">Réservation #{res.id}</span>
-                    <Badge className={
-                      res.status === 'PENDING' ? 'bg-amber-100 text-amber-800 border-0' :
-                      res.status === 'CONFIRMED' ? 'bg-blue-100 text-blue-800 border-0' :
-                      res.status === 'COMPLETED' ? 'bg-emerald-100 text-emerald-800 border-0' :
-                      'bg-gray-100 text-gray-800 border-0'
-                    }>
-                      {res.status}
-                    </Badge>
-                  </div>
-                  <h4 className="font-semibold text-emerald-700 text-base">
-                    {res.offer?.title || 'Panier Anti-Gaspi'} <span className="text-gray-500 font-normal text-sm">(Quantité : {res.quantity})</span>
-                  </h4>
-                  <div className="flex flex-wrap items-center gap-4 text-xs text-gray-500 pt-1">
-                    <span className="flex items-center gap-1">
-                      <User className="w-3.5 h-3.5 text-gray-400" /> Client : <strong className="text-gray-700">{res.consumer ? `${res.consumer.firstName} ${res.consumer.lastName}` : res.consumerId}</strong>
-                    </span>
-                    <span className="flex items-center gap-1">
-                      <Clock className="w-3.5 h-3.5 text-gray-400" /> Réservé le : {res.reservationDate ? new Date(res.reservationDate).toLocaleDateString() : 'N/A'}
-                    </span>
-                  </div>
-                </div>
+      <FilterTabs<Filter>
+        value={filter}
+        onChange={setFilter}
+        tabs={[
+          { value: 'TODO', label: 'À remettre', count: sorted.filter((r) => inGroup(r.status, 'TODO')).length },
+          { value: 'PENDING', label: 'En attente de paiement', count: sorted.filter((r) => inGroup(r.status, 'PENDING')).length },
+          { value: 'DONE', label: 'Terminées', count: sorted.filter((r) => inGroup(r.status, 'DONE')).length },
+          { value: 'CANCELLED', label: 'Annulées', count: sorted.filter((r) => inGroup(r.status, 'CANCELLED')).length },
+        ]}
+      />
 
-                <div className="flex items-center gap-2 w-full md:w-auto justify-end">
-                  {res.status !== 'COMPLETED' && res.status !== 'CANCELLED' && (
-                    <Button
-                      onClick={() => handleComplete(res.id)}
-                      size="sm"
-                      className="bg-emerald-600 hover:bg-emerald-700 text-white font-medium shadow-sm"
-                    >
-                      <CheckCircle2 className="w-4 h-4 mr-1.5" /> Valider le retrait
-                    </Button>
-                  )}
-                  {res.status === 'COMPLETED' && (
-                    <span className="text-xs font-semibold text-emerald-600 flex items-center gap-1 bg-emerald-50 px-3 py-1.5 rounded-lg">
-                      <CheckCircle2 className="w-4 h-4" /> Retiré avec succès
-                    </span>
-                  )}
-                </div>
-              </CardContent>
-            </Card>
+      {isLoading && (
+        <div className="space-y-3">
+          {Array.from({ length: 3 }).map((_, i) => (
+            <Skeleton key={i} className="h-24 w-full rounded-3xl" />
           ))}
         </div>
       )}
+
+      {error && !isLoading && (
+        <EmptyState
+          icon={ShoppingBag}
+          title="Impossible de charger les réservations"
+          description={errorStatus === 403 ? 'Accès refusé : connectez-vous avec un compte commerçant.' : 'Le serveur ne répond pas. Réessayez dans un instant.'}
+        />
+      )}
+
+      {!isLoading && !error && visible.length === 0 && (
+        <EmptyState
+          icon={CalendarCheck}
+          title={filter === 'TODO' ? 'Aucun panier à remettre' : 'Rien à afficher ici'}
+          description="Dès qu'un client réservera l'un de vos paniers, sa commande apparaîtra ici automatiquement."
+        />
+      )}
+
+      {!isLoading && !error && visible.length > 0 && (
+        <ul className="space-y-3">
+          {visible.map((res, i) => {
+            const name = res.consumer ? `${res.consumer.firstName ?? ''} ${res.consumer.lastName ?? ''}`.trim() : '';
+            return (
+              <li key={res.id} className="surface reveal flex flex-col gap-4 p-5 sm:flex-row sm:items-center" style={stagger(i)}>
+                <span className="grid size-12 shrink-0 place-items-center rounded-full bg-brand-gradient font-display text-lg font-bold text-white">
+                  {initials(res.consumer?.firstName, res.consumer?.lastName)}
+                </span>
+
+                <div className="min-w-0 flex-1 space-y-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-display text-lg font-semibold">Réservation n° {res.id}</span>
+                    <StatusBadge kind="reservation" status={res.status} />
+                  </div>
+                  <p className="text-sm font-medium text-primary">
+                    {res.offer?.title || 'Panier anti-gaspi'}
+                    <span className="font-normal text-muted-foreground"> · {res.quantity} unité{res.quantity > 1 ? 's' : ''}</span>
+                  </p>
+                  <p className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
+                    <span>Client : {name || 'Client'}</span>
+                    <span className="flex items-center gap-1">
+                      <Clock className="size-3" /> {formatDateTime(res.reservationDate)}
+                    </span>
+                  </p>
+                </div>
+
+                <div className="flex items-center justify-between gap-4 sm:flex-col sm:items-end">
+                  <p className="font-display text-xl font-bold">{formatMAD(res.totalPrice)}</p>
+                  {res.status === 'CONFIRMED' && (
+                    <Button onClick={() => setToComplete(res.id)} size="sm" className="btn-brand rounded-full px-4">
+                      <CheckCircle2 className="mr-1.5 size-4" />
+                      Valider le retrait
+                    </Button>
+                  )}
+                  {res.status === 'PENDING' && <span className="text-xs text-muted-foreground">Le client n'a pas encore payé</span>}
+                  {res.status === 'COMPLETED' && (
+                    <span className="flex items-center gap-1 text-xs font-semibold text-primary">
+                      <CheckCircle2 className="size-4" /> Retiré
+                    </span>
+                  )}
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+
+      <ConfirmDialog
+        open={toComplete !== null}
+        onOpenChange={(open) => !open && setToComplete(null)}
+        title="Valider le retrait ?"
+        description="Confirmez que le client a bien récupéré son panier. Cette action est définitive."
+        confirmLabel="Oui, valider"
+        loading={completeMutation.isPending}
+        onConfirm={() => toComplete !== null && completeMutation.mutate(toComplete)}
+      />
     </div>
   );
 }

@@ -5,6 +5,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mockito;
+import org.springframework.amqp.rabbit.core.RabbitTemplate; // ⬅️ AJOUT
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.mail.SimpleMailMessage;
@@ -25,6 +26,9 @@ class EmailServiceTest {
 
     @MockitoBean
     private JavaMailSender mailSender;
+
+    @MockitoBean
+    private RabbitTemplate rabbitTemplate; // ⬅️ AJOUT : Mock de RabbitMQ pour éviter le crash du contexte
 
     @BeforeEach
     void setUp() {

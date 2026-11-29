@@ -17,6 +17,8 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class JwtUtilsTest {
 
+    // ⬇️ AJOUT : Demande à Gitleaks d'ignorer cette ligne (faux positif pour les tests)
+    // gitleaks:allow
     private static final String SECRET = "dGVzdHNlY3JldGtleWZvcnRlc3Rpbmdvbmx5d2l0aDMyK2NoYXJzMTIzNDU2";
 
     private JwtUtils jwtUtils;

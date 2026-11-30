@@ -5,7 +5,7 @@
 	<parent>
 		<groupId>org.springframework.boot</groupId>
 		<artifactId>spring-boot-starter-parent</artifactId>
-		<version>3.5.12</version>
+		<version>3.5.14</version>
 		<relativePath/> <!-- lookup parent from repository -->
 	</parent>
 	<groupId>com.foodrescue</groupId>
@@ -17,6 +17,9 @@
 		<java.version>21</java.version>
 		<spring-cloud.version>2025.0.0</spring-cloud.version>
 		<jjwt.version>0.12.6</jjwt.version>
+
+		<!-- Propriétés de versions corrigées ciblées (CVE delivery-service) -->
+		<amqp-client.version>5.34.0</amqp-client.version>
 	</properties>
 	<dependencies>
 		<!-- Spring Boot Starters -->
@@ -120,6 +123,11 @@
 				<version>${spring-cloud.version}</version>
 				<type>pom</type>
 				<scope>import</scope>
+			</dependency>
+			<dependency>
+				<groupId>com.rabbitmq</groupId>
+				<artifactId>amqp-client</artifactId>
+				<version>${amqp-client.version}</version>
 			</dependency>
 		</dependencies>
 	</dependencyManagement>

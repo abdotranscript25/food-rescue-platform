@@ -5,7 +5,7 @@
 	<parent>
 		<groupId>org.springframework.boot</groupId>
 		<artifactId>spring-boot-starter-parent</artifactId>
-		<version>3.5.12</version>
+		<version>3.5.14</version>
 		<relativePath/>
 	</parent>
 	<groupId>com.foodrescue</groupId>
@@ -20,6 +20,13 @@
 		<jjwt.version>0.12.6</jjwt.version>
 		<totp.version>1.7.1</totp.version>            <!-- AJOUT MFA -->
 		<zxing.version>3.5.3</zxing.version>          <!-- AJOUT MFA -->
+
+		<!-- Propriétés de versions corrigées ciblées (CVE auth-service) -->
+		<commons-fileupload.version>1.6.0</commons-fileupload.version>
+		<micrometer.version>1.15.12</micrometer.version>
+		<tomcat.version>10.1.54</tomcat.version>
+		<spring-framework.version>6.2.19</spring-framework.version>
+		<spring-data-commons.version>3.5.12</spring-data-commons.version>
 	</properties>
 
 	<dependencies>
@@ -136,6 +143,33 @@
 				<version>${spring-cloud.version}</version>
 				<type>pom</type>
 				<scope>import</scope>
+			</dependency>
+			<dependency>
+				<groupId>commons-fileupload</groupId>
+				<artifactId>commons-fileupload</artifactId>
+				<version>${commons-fileupload.version}</version>
+			</dependency>
+			<dependency>
+				<groupId>io.micrometer</groupId>
+				<artifactId>micrometer-core</artifactId>
+				<version>${micrometer.version}</version>
+			</dependency>
+			<dependency>
+				<groupId>org.apache.tomcat.embed</groupId>
+				<artifactId>tomcat-embed-core</artifactId>
+				<version>${tomcat.version}</version>
+			</dependency>
+			<dependency>
+				<groupId>org.springframework</groupId>
+				<artifactId>spring-framework-bom</artifactId>
+				<version>${spring-framework.version}</version>
+				<type>pom</type>
+				<scope>import</scope>
+			</dependency>
+			<dependency>
+				<groupId>org.springframework.data</groupId>
+				<artifactId>spring-data-commons</artifactId>
+				<version>${spring-data-commons.version}</version>
 			</dependency>
 		</dependencies>
 	</dependencyManagement>

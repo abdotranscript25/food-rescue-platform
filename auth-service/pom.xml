@@ -24,9 +24,13 @@
 		<!-- Propriétés de versions corrigées ciblées (CVE auth-service) -->
 		<commons-fileupload.version>1.6.0</commons-fileupload.version>
 		<micrometer.version>1.15.12</micrometer.version>
-		<tomcat.version>10.1.54</tomcat.version>
+		<tomcat.version>10.1.59</tomcat.version> <!-- ⬅️ MODIFIÉ : 10.1.54 -> 10.1.59 -->
 		<spring-framework.version>6.2.19</spring-framework.version>
 		<spring-data-commons.version>3.5.12</spring-data-commons.version>
+		<!-- ⬇️ AJOUT : Propriétés manquantes pour couvrir les CVE -->
+		<jackson-bom.version>2.21.8</jackson-bom.version>
+		<bcprov.version>1.85</bcprov.version>
+		<httpcore5.version>5.4.3</httpcore5.version>
 	</properties>
 
 	<dependencies>
@@ -119,6 +123,7 @@
 		<dependency>
 			<groupId>com.h2database</groupId>
 			<artifactId>h2</artifactId>
+			<version>2.5.252</version>
 			<scope>test</scope>
 		</dependency>
 
@@ -170,6 +175,29 @@
 				<groupId>org.springframework.data</groupId>
 				<artifactId>spring-data-commons</artifactId>
 				<version>${spring-data-commons.version}</version>
+			</dependency>
+			<!-- ⬇️ AJOUT : Surcharges de sécurité manquantes -->
+			<dependency>
+				<groupId>com.fasterxml.jackson</groupId>
+				<artifactId>jackson-bom</artifactId>
+				<version>${jackson-bom.version}</version>
+				<type>pom</type>
+				<scope>import</scope>
+			</dependency>
+			<dependency>
+				<groupId>org.bouncycastle</groupId>
+				<artifactId>bcprov-jdk18on</artifactId>
+				<version>${bcprov.version}</version>
+			</dependency>
+			<dependency>
+				<groupId>org.apache.httpcomponents.core5</groupId>
+				<artifactId>httpcore5</artifactId>
+				<version>${httpcore5.version}</version>
+			</dependency>
+			<dependency>
+				<groupId>org.apache.httpcomponents.core5</groupId>
+				<artifactId>httpcore5-h2</artifactId>
+				<version>${httpcore5.version}</version>
 			</dependency>
 		</dependencies>
 	</dependencyManagement>

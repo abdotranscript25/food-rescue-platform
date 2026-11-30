@@ -22,6 +22,8 @@ RUN mvn clean package -DskipTests
 # ==========================================
 # On utilise une image Java légère (JRE) pour exécuter l'application
 FROM eclipse-temurin:21-jre-jammy
+# ⬇️ AJOUT : Met à jour l'OS de base pour corriger les CVE système (Ubuntu)
+RUN apt-get update && apt-get upgrade -y && rm -rf /var/lib/apt/lists/*
 
 # On définit le dossier de travail
 WORKDIR /app

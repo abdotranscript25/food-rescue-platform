@@ -16,6 +16,9 @@ RUN mvn clean package -DskipTests
 # ÉTAPE 2 : Runtime avec JRE léger
 # ==========================================
 FROM eclipse-temurin:21-jre-jammy
+# ⬇️ AJOUT : Met à jour l'OS de base pour corriger les CVE système (Ubuntu)
+RUN apt-get update && apt-get upgrade -y && rm -rf /var/lib/apt/lists/*
+
 WORKDIR /app
 
 # Copier le JAR généré

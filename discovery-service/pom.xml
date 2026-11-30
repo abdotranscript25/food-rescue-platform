@@ -23,6 +23,10 @@
 
 		<!-- Propriétés de versions corrigées ciblées (CVE discovery-service) -->
 		<freemarker.version>2.3.35</freemarker.version>
+		<!-- ⬇️ AJOUT : Propriétés manquantes pour couvrir les CVE -->
+		<tomcat.version>10.1.59</tomcat.version>
+		<jackson-bom.version>2.21.8</jackson-bom.version>
+		<spring-framework.version>6.2.19</spring-framework.version>
 	</properties>
 
 	<dependencyManagement>
@@ -38,6 +42,26 @@
 				<groupId>org.freemarker</groupId>
 				<artifactId>freemarker</artifactId>
 				<version>${freemarker.version}</version>
+			</dependency>
+			<!-- ⬇️ AJOUT : Surcharges de sécurité manquantes -->
+			<dependency>
+				<groupId>org.apache.tomcat.embed</groupId>
+				<artifactId>tomcat-embed-core</artifactId>
+				<version>${tomcat.version}</version>
+			</dependency>
+			<dependency>
+				<groupId>com.fasterxml.jackson</groupId>
+				<artifactId>jackson-bom</artifactId>
+				<version>${jackson-bom.version}</version>
+				<type>pom</type>
+				<scope>import</scope>
+			</dependency>
+			<dependency>
+				<groupId>org.springframework</groupId>
+				<artifactId>spring-framework-bom</artifactId>
+				<version>${spring-framework.version}</version>
+				<type>pom</type>
+				<scope>import</scope>
 			</dependency>
 		</dependencies>
 	</dependencyManagement>

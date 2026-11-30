@@ -28,6 +28,9 @@
 		<guava.version>33.7.2-jre</guava.version>
 		<xstream.version>1.4.21</xstream.version>
 		<httpcore5.version>5.4.3</httpcore5.version>
+		<!-- ⬇️ AJOUT : Propriétés manquantes pour couvrir les CVE -->
+		<tomcat.version>10.1.59</tomcat.version>
+		<spring-framework.version>6.2.19</spring-framework.version>
 	</properties>
 
 	<dependencies>
@@ -117,6 +120,19 @@
 				<groupId>org.apache.httpcomponents.core5</groupId>
 				<artifactId>httpcore5-h2</artifactId>
 				<version>${httpcore5.version}</version>
+			</dependency>
+			<!-- ⬇️ AJOUT : Surcharges de sécurité manquantes -->
+			<dependency>
+				<groupId>org.apache.tomcat.embed</groupId>
+				<artifactId>tomcat-embed-core</artifactId>
+				<version>${tomcat.version}</version>
+			</dependency>
+			<dependency>
+				<groupId>org.springframework</groupId>
+				<artifactId>spring-framework-bom</artifactId>
+				<version>${spring-framework.version}</version>
+				<type>pom</type>
+				<scope>import</scope>
 			</dependency>
 		</dependencies>
 	</dependencyManagement>

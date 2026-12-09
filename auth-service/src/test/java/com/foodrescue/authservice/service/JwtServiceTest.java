@@ -12,7 +12,8 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class JwtServiceTest {
 
-    private static final String STRONG_SECRET = "dGVzdHNlY3JldGtleWZvcnRlc3Rpbmdvbmx5d2l0aDMyK2NoYXJzMTIzNDU2";
+    // ⬇️ AJOUT : gitleaks:allow pour ignorer cette fausse clé de test
+    private static final String STRONG_SECRET = "dGVzdHNlY3JldGtleWZvcnRlc3Rpbmdvbmx5d2l0aDMyK2NoYXJzMTIzNDU2"; // gitleaks:allow
 
     private JwtService jwtService;
     private User user;

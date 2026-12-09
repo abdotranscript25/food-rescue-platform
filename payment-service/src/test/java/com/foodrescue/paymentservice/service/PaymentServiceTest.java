@@ -102,10 +102,23 @@ class PaymentServiceTest {
         return mockedSession;
     }
 
+    // Remplacez votre ancienne méthode feignWithStatus par celle-ci :
     private FeignException feignWithStatus(int status) {
-        FeignException exception = mock(FeignException.class);
-        when(exception.status()).thenReturn(status);
-        return exception;
+        return FeignException.errorStatus(
+                "methodKey",
+                feign.Response.builder()
+                        .status(status)
+                        .reason("Simulated Feign Error")
+                        .request(feign.Request.create(
+                                feign.Request.HttpMethod.GET,
+                                "/test",
+                                java.util.Map.of(),
+                                null,
+                                null,
+                                null
+                        ))
+                        .build()
+        );
     }
 
     // ==========================================

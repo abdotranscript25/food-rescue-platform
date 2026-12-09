@@ -131,8 +131,9 @@ jobs:
           cache-dependency-path: ${{ env.FRONTEND_DIR }}/package-lock.json
 
       # « npm ci » installe EXACTEMENT les versions du package-lock.json (reproductible, plus sûr que « npm install »)
+      # ⬇️ MODIFIÉ : ajout de --ignore-scripts pour satisfaire la règle de sécurité Sonar
       - name: Install dependencies
-        run: npm ci
+        run: npm ci --ignore-scripts
 
       # Bloquant : le code doit compiler. « npm run build » = tsc (types) + vite build (production)
       - name: Type-check and build

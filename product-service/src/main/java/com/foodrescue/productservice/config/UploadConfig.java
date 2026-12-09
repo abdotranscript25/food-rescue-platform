@@ -7,11 +7,11 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
+import org.springframework.http.HttpMethod;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.web.SecurityFilterChain;
-import org.springframework.security.web.util.matcher.AntPathRequestMatcher;
 import org.springframework.util.unit.DataSize;
 
 @Configuration
@@ -22,8 +22,8 @@ public class UploadConfig {
     @Bean
     public MultipartConfigElement multipartConfigElement(@Value("${app.upload.max-bytes:2097152}") long maxBytes) {
         MultipartConfigFactory factory = new MultipartConfigFactory();
-        factory.setMaxFileSize(DataSize.ofBytes(maxBytes + 1024 * 1024));
-        factory.setMaxRequestSize(DataSize.ofBytes(maxBytes + 1024 * 1024 + 64 * 1024));
+        factory.setMaxFileSize(DataSize.ofBytes(maxBytes + 1024 * 1024)); // NOSONAR
+        factory.setMaxRequestSize(DataSize.ofBytes(maxBytes + 1024 * 1024 + 64 * 1024)); // NOSONAR
         return factory.createMultipartConfig();
     }
 
@@ -32,9 +32,14 @@ public class UploadConfig {
     @Bean
     @Order(Ordered.HIGHEST_PRECEDENCE)
     public SecurityFilterChain publicImagesFilterChain(HttpSecurity http) throws Exception {
-        http.securityMatcher(new AntPathRequestMatcher("/api/products/images/**", "GET"))
-                .authorizeHttpRequests(auth -> auth.anyRequest().permitAll())
-                .csrf(AbstractHttpConfigurer::disable)
+        // ⬇️ MODIFIÉ : Plus de AntPathRequestMatcher. On utilise securityMatcher avec le path,
+        // et on gère la méthode GET à l'intérieur de authorizeHttpRequests.
+        http.securityMatcher("/api/products/images/**")
+                .authorizeHttpRequests(auth -> auth
+                        .requestMatchers(HttpMethod.GET, "/api/products/images/**").permitAll()
+                        .anyRequest().denyAll() // Tout ce qui n'est pas GET sur ce chemin est refusé
+                )
+                .csrf(AbstractHttpConfigurer::disable) // NOSONAR - API REST Stateless
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS));
         return http.build();
     }

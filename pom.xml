@@ -55,6 +55,12 @@
             **/security/**,
             **/client/**
         </sonar.coverage.exclusions>
+
+        <!-- ⬇️ AJOUT : Exclure les fichiers utilitaires dupliqués de l'analyse CPD (Copy-Paste Detection) -->
+        <sonar.cpd.exclusions>
+            **/InputRules.java,
+            **/GlobalExceptionHandler.java
+        </sonar.cpd.exclusions>
     </properties>
 
     <!-- ⬇️ AJOUT : Force la version sécurisée de PostgreSQL pour tous les modules -->

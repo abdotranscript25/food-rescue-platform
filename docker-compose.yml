@@ -278,6 +278,9 @@ services:
       SPRING_DATASOURCE_USERNAME: postgres
       SPRING_DATASOURCE_PASSWORD: postgres
       SPRING_CLOUD_COMPATIBILITY_VERIFIER_ENABLED: "false"
+    # AJOUT : les images envoyées par les marchands sont conservées sur un volume (elles survivent aux redéploiements)
+    volumes:
+      - product-uploads:/app/uploads
     depends_on:
       - eureka-server
       - postgres-products
@@ -356,4 +359,5 @@ volumes:
   postgres-products-data:
   postgres-payments-data:
   postgres-deliveries-data:
+  product-uploads:
   rabbitmq-data:

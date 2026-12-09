@@ -6,6 +6,7 @@ import com.foodrescue.authservice.entity.Role;
 import com.foodrescue.authservice.entity.User;
 import com.foodrescue.authservice.entity.UserStatus;
 import com.foodrescue.authservice.repository.UserRepository;
+import com.foodrescue.authservice.util.InputRules; // ⬅️ AJOUT
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value; // ⬅️ AJOUT
 import org.springframework.http.HttpStatus; // ⬅️ AJOUT
@@ -34,11 +35,47 @@ public class AuthService {
     @Value("${app.password.min-length:6}")
     private int minPasswordLength;
 
+    // ⬇️ AJOUT : types de véhicule autorisés pour un livreur
+    private static final java.util.Set<String> VEHICLE_TYPES = java.util.Set.of("MOTO", "VELO", "VOITURE");
+
+    // ⬇️ AJOUT : durée maximale d'une session, même si l'utilisateur reste actif
+    @Value("${app.session.absolute-max-minutes:480}")
+    private long absoluteMaxMinutes;
+
+    // ⬇️ AJOUT : renouvelle le jeton (session glissante) sans jamais dépasser la durée maximale depuis la connexion initiale
+    public AuthResponse refresh(String email, String currentToken) {
+        User user = userRepository.findByEmail(email)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Session invalide."));
+        if (user.getStatus() != UserStatus.ACTIVE) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Ce compte n'est plus actif.");
+        }
+        Long authTime = currentToken == null ? null : jwtService.extractAuthTime(currentToken);
+        if (authTime == null) {
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Session invalide.");
+        }
+        if (System.currentTimeMillis() - authTime > absoluteMaxMinutes * 60_000L) {
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Votre session a expiré. Veuillez vous reconnecter.");
+        }
+        return AuthResponse.builder()
+                .id(user.getId())
+                .token(jwtService.generateToken(user, authTime))
+                .email(user.getEmail())
+                .role(user.getRole().name())
+                .firstName(user.getFirstName())
+                .lastName(user.getLastName())
+                .build();
+    }
+
     public AuthResponse register(RegisterRequest request) {
         // ⬇️ AJOUT : validations côté serveur (le navigateur seul ne suffit pas)
-        if (request.getEmail() == null || request.getEmail().isBlank()) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "L'adresse e-mail est obligatoire.");
-        }
+        // ⬇️ MODIFIÉ : chaque saisie est contrôlée (format, longueur, caractères autorisés) puis nettoyée
+        request.setEmail(InputRules.email("Adresse e-mail", request.getEmail(), true));
+        request.setFirstName(InputRules.name("Prénom", request.getFirstName(), true));
+        request.setLastName(InputRules.name("Nom", request.getLastName(), true));
+        request.setPhone(InputRules.phone("Téléphone", request.getPhone(), false));
+        request.setAddress(InputRules.label("Adresse", request.getAddress(), 200, false));
+        request.setCity(InputRules.label("Ville", request.getCity(), 100, false));
+        request.setVehicleType(InputRules.oneOf("Type de véhicule", request.getVehicleType(), VEHICLE_TYPES, false));
         validatePassword(request.getPassword());
 
         // ⬇️ AJOUT : le rôle ADMIN ne peut jamais être choisi à l'inscription
@@ -252,6 +289,10 @@ public class AuthService {
         if (password == null || password.length() < minPasswordLength) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
                     "Le mot de passe doit contenir au moins " + minPasswordLength + " caractères.");
+        }
+        // ⬇️ AJOUT : BCrypt ignore tout ce qui dépasse 72 octets : on refuse plutôt que de tronquer silencieusement
+        if (password.getBytes(java.nio.charset.StandardCharsets.UTF_8).length > 72) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Le mot de passe ne doit pas dépasser 72 caractères.");
         }
     }
 }

@@ -3,9 +3,12 @@ import { Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import BrandLoader from '@/components/brand/BrandLoader';
 import Header from '@/components/layout/Header';
+import IdleSessionDialog from '@/components/layout/IdleSessionDialog';
 import MobileTabBar from '@/components/layout/MobileTabBar';
 import Sidebar from '@/components/layout/Sidebar';
 import { authApi } from '@/api/authApi';
+import { useAuth } from '@/hooks/useAuth';
+import { useIdleSession } from '@/hooks/useIdleSession';
 import { getErrorStatus } from '@/lib/errors';
 import { useAuthStore } from '@/store/authStore';
 import type { Role } from '@/types/auth';
@@ -14,6 +17,12 @@ export default function MainLayout() {
   const location = useLocation();
   const navigate = useNavigate();
   const { mfaEnabled, setAuth, logout } = useAuthStore();
+  const { logout: logoutAndLeave } = useAuth();
+
+  // Déconnexion automatique après une période d'inactivité (avertissement 1 minute avant) ; session prolongée tant que l'utilisateur est actif
+  const { warning, secondsLeft, stayConnected } = useIdleSession(() => {
+    void logoutAndLeave("Votre session a expiré après une période d'inactivité. Reconnectez-vous pour continuer.");
+  });
 
   // Vérifie que la session (cookie) est toujours valide et rafraîchit les infos du compte (ex : MFA activée)
   const { data: me, error } = useQuery({
@@ -59,6 +68,7 @@ export default function MainLayout() {
         </main>
       </div>
       <MobileTabBar />
+      <IdleSessionDialog open={warning} secondsLeft={secondsLeft} onStay={stayConnected} onLogout={() => void logoutAndLeave()} />
     </div>
   );
 }

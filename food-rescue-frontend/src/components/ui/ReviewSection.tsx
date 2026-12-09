@@ -9,6 +9,7 @@ import StarRating from '@/components/common/StarRating';
 import { reviewApi } from '@/api/reviewApi';
 import { getErrorMessage } from '@/lib/errors';
 import { formatDate, initials } from '@/lib/format';
+import { checkText } from '@/lib/validation';
 import { useAuthStore } from '@/store/authStore';
 
 interface ReviewSectionProps {
@@ -97,6 +98,11 @@ export function ReviewSection({ merchantId, clientId, canReview = false }: Revie
         <form
           onSubmit={(e) => {
             e.preventDefault();
+            const problem = checkText('Commentaire', comment, 500, false);
+            if (problem) {
+              toast.error(problem);
+              return;
+            }
             submit.mutate();
           }}
           className="surface space-y-4 p-6"

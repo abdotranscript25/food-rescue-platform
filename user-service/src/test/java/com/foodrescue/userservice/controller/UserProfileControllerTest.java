@@ -4,10 +4,6 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.foodrescue.userservice.dto.UserProfileDto;
 import com.foodrescue.userservice.entity.UserProfile;
 import com.foodrescue.userservice.repository.UserProfileRepository;
-
-import com.foodrescue.userservice.exception.GlobalExceptionHandler; // ⬅️ AJOUT
-import org.springframework.context.annotation.Import; // ⬅️ AJOUT
-
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -34,7 +30,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 @SpringBootTest
 @AutoConfigureMockMvc
-@Import(GlobalExceptionHandler.class) // ⬅️ AJOUT TRÈS IMPORTANT
 @ActiveProfiles("test")
 class UserProfileControllerTest {
 
@@ -501,5 +496,88 @@ class UserProfileControllerTest {
                         .content("{\"role\":\"MERCHANT\"}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.role").value("MERCHANT"));
+    }
+
+    // ==========================================
+    // 🆕 SAISIES : contrôle côté serveur (injections, formats, bornes GPS)
+    // ==========================================
+
+    @Test
+    @WithMockUser(username = "me@test.com", roles = "CONSUMER")
+    @DisplayName("PUT /api/users/profiles/profile : un prénom contenant du HTML est refusé (400)")
+    void updateMyProfile_shouldRejectHtmlInName() throws Exception {
+        save("40", "Old", "me@test.com", "CONSUMER");
+
+        mockMvc.perform(put("/api/users/profiles/profile")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"firstName\":\"<img src=x onerror=alert(1)>\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.containsString("Prénom")));
+
+        assertEquals("Old", userProfileRepository.findById("40").orElseThrow().getFirstName());
+    }
+
+    @Test
+    @WithMockUser(username = "me@test.com", roles = "CONSUMER")
+    @DisplayName("PUT /api/users/profiles/profile : coordonnées GPS hors limites → 400")
+    void updateMyProfile_shouldRejectOutOfRangeCoordinates() throws Exception {
+        save("41", "Old", "me@test.com", "CONSUMER");
+
+        mockMvc.perform(put("/api/users/profiles/profile")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"latitude\":123.4,\"longitude\":2.35}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.containsString("Latitude")));
+
+        mockMvc.perform(put("/api/users/profiles/profile")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"latitude\":48.8,\"longitude\":-250}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.containsString("Longitude")));
+    }
+
+    @Test
+    @WithMockUser(username = "me@test.com", roles = "CONSUMER")
+    @DisplayName("PUT /api/users/profiles/profile : téléphone, adresse ou rôle invalides → 400")
+    void updateMyProfile_shouldRejectInvalidPhoneAddressRole() throws Exception {
+        save("42", "Old", "me@test.com", "CONSUMER");
+
+        mockMvc.perform(put("/api/users/profiles/profile").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"phone\":\"abc\"}"))
+                .andExpect(status().isBadRequest());
+        mockMvc.perform(put("/api/users/profiles/profile").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"address\":\"<script>x</script>\"}"))
+                .andExpect(status().isBadRequest());
+        mockMvc.perform(put("/api/users/profiles/profile").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"role\":\"SUPERADMIN\"}"))
+                .andExpect(status().isBadRequest());
+        mockMvc.perform(put("/api/users/profiles/profile").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"vehicleType\":\"FUSEE\"}"))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    @WithMockUser(username = "system", roles = "SYSTEM")
+    @DisplayName("POST /api/users/profiles : identifiant ou e-mail invalides → 400, rien n'est enregistré")
+    void createProfile_shouldRejectInvalidIdentifierOrEmail() throws Exception {
+        mockMvc.perform(post("/api/users/profiles").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"id\":\"../../etc\",\"email\":\"x@test.com\"}"))
+                .andExpect(status().isBadRequest());
+        mockMvc.perform(post("/api/users/profiles").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"id\":\"ok1\",\"email\":\"pas-un-email\"}"))
+                .andExpect(status().isBadRequest());
+
+        assertEquals(0, userProfileRepository.count());
+    }
+
+    @Test
+    @WithMockUser(username = "me@test.com", roles = "CONSUMER")
+    @DisplayName("PUT /api/users/profiles/profile : JSON mal formé → 400 avec message")
+    void updateMyProfile_shouldRejectMalformedJson() throws Exception {
+        mockMvc.perform(put("/api/users/profiles/profile")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{pas du json"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value("Requête invalide : le format des données envoyées est incorrect."));
     }
 }

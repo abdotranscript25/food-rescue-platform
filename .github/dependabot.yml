@@ -1,0 +1,59 @@
+# Dependabot ouvre automatiquement des « pull requests » quand une dépendance (ou une action GitHub) a une mise à jour
+# ou un correctif de sécurité. Chaque PR passe par la CI (tests, Sonar, Trivy) avant fusion.
+version: 2
+updates:
+  # --- Backend : un pom.xml par microservice ---
+  - package-ecosystem: "maven"
+    directories:
+      - "/"
+      - "/discovery-service"
+      - "/api-gateway"
+      - "/auth-service"
+      - "/user-service"
+      - "/offer-service"
+      - "/reservation-service"
+      - "/product-service"
+      - "/notification-service"
+      - "/payment-service"
+      - "/delivery-service"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 5
+    groups:
+      spring:
+        patterns:
+          - "org.springframework*"
+
+  # --- Frontend ---
+  - package-ecosystem: "npm"
+    directory: "/food-rescue-frontend"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 5
+    groups:
+      react:
+        patterns:
+          - "react*"
+          - "@types/react*"
+
+  # --- Images de base des Dockerfile (maven, eclipse-temurin) ---
+  - package-ecosystem: "docker"
+    directories:
+      - "/discovery-service"
+      - "/api-gateway"
+      - "/auth-service"
+      - "/user-service"
+      - "/offer-service"
+      - "/reservation-service"
+      - "/product-service"
+      - "/notification-service"
+      - "/payment-service"
+      - "/delivery-service"
+    schedule:
+      interval: "weekly"
+
+  # --- Actions GitHub du pipeline (elles sont épinglées par SHA : Dependabot met à jour le SHA et le commentaire de version) ---
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"

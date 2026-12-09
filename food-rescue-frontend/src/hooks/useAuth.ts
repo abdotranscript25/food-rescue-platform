@@ -18,7 +18,7 @@ export const useAuth = () => {
     logout
   } = useAuthStore();
 
-  const handleLogout = async () => {
+  const handleLogout = async (message?: string) => {
     try {
       await authApi.logout(); // le serveur expire le cookie de session
     } catch {
@@ -26,7 +26,7 @@ export const useAuth = () => {
     }
     logout();
     queryClient.clear(); // plus aucune donnée de l'ancien utilisateur en cache
-    navigate('/login');
+    navigate('/login', message ? { state: { message } } : undefined);
   };
 
   return {

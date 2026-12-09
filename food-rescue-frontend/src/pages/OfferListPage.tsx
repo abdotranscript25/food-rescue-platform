@@ -74,6 +74,7 @@ export default function OfferListPage() {
 
   // Seules les offres encore réservables sont proposées
   const bookable = useMemo(
+    // eslint-disable-next-line react-hooks/purity -- la date courante est volontaire : on masque les offres déjà expirées
     () => offers.filter((o) => o.remainingQuantity > 0 && new Date(o.expiresAt).getTime() > Date.now()),
     [offers]
   );

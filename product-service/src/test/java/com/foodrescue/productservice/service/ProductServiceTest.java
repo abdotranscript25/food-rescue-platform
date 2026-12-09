@@ -149,7 +149,7 @@ class ProductServiceTest {
         updateReq.setName("Nouveau nom");
         updateReq.setCategory("Nouvelle catégorie");
         updateReq.setDescription("Desc");
-        updateReq.setImageUrl("http://img");
+        updateReq.setImageUrl("https://example.com/img.png");
         updateReq.setAllergens("Lait");
         updateReq.setIsPerishable(false);
         updateReq.setMerchantId("merchant-pirate");
@@ -159,7 +159,7 @@ class ProductServiceTest {
         assertEquals("Nouveau nom", updated.getName());
         assertEquals("Nouvelle catégorie", updated.getCategory());
         assertEquals("Desc", updated.getDescription());
-        assertEquals("http://img", updated.getImageUrl());
+        assertEquals("https://example.com/img.png", updated.getImageUrl());
         assertEquals("Lait", updated.getAllergens());
         assertEquals(false, updated.getIsPerishable());
         assertEquals("merchant-1", updated.getMerchantId());
@@ -257,5 +257,72 @@ class ProductServiceTest {
                 () -> productService.deleteProduct(9999L, "merchant-1", false));
 
         assertEquals(HttpStatus.NOT_FOUND, ex.getStatusCode());
+    }
+
+    // ==========================================
+    // 🆕 Contrôle des saisies
+    // ==========================================
+    private ProductRequest requestWith(String name, String description, String imageUrl) {
+        ProductRequest request = new ProductRequest();
+        request.setName(name);
+        request.setCategory("Boulangerie");
+        request.setDescription(description);
+        request.setImageUrl(imageUrl);
+        request.setMerchantId("merchant-1");
+        return request;
+    }
+
+    @Test
+    @DisplayName("createProduct : nom, description ou allergènes contenant des balises → 400, rien n'est enregistré")
+    void createProduct_shouldRejectInjection() {
+        ProductRequest htmlName = requestWith("<script>alert(1)</script>", "ok", null);
+        ProductRequest htmlDescription = requestWith("Pain", "<img src=x onerror=alert(1)>", null);
+        ProductRequest htmlAllergens = requestWith("Pain", "ok", null);
+        htmlAllergens.setAllergens("{{7*7}}");
+        ProductRequest badMerchant = requestWith("Pain", "ok", null);
+        badMerchant.setMerchantId("../../etc");
+
+        for (ProductRequest request : new ProductRequest[]{htmlName, htmlDescription, htmlAllergens, badMerchant}) {
+            ResponseStatusException ex = assertThrows(ResponseStatusException.class, () -> productService.createProduct(request));
+            assertEquals(HttpStatus.BAD_REQUEST, ex.getStatusCode());
+        }
+        assertEquals(0, productRepository.count());
+    }
+
+    @Test
+    @DisplayName("createProduct : adresse d'image dangereuse (javascript:, data:, http:) → 400 ; https et fichier envoyé acceptés")
+    void createProduct_shouldValidateImageUrl() {
+        for (String bad : new String[]{"javascript:alert(1)", "data:text/html;base64,PHNjcmlwdD4=", "http://exemple.com/a.png", "ftp://exemple.com/a.png"}) {
+            ResponseStatusException ex = assertThrows(ResponseStatusException.class,
+                    () -> productService.createProduct(requestWith("Pain", "ok", bad)));
+            assertEquals(HttpStatus.BAD_REQUEST, ex.getStatusCode());
+        }
+
+        assertEquals("https://images.unsplash.com/photo-1.jpg",
+                productService.createProduct(requestWith("Pain", "ok", "https://images.unsplash.com/photo-1.jpg")).getImageUrl());
+        String uploaded = "/api/products/images/3f2b8c1e-1234-4abc-8def-0123456789ab.png";
+        assertEquals(uploaded, productService.createProduct(requestWith("Pain 2", "ok", uploaded)).getImageUrl());
+    }
+
+    @Test
+    @DisplayName("createProduct : nom obligatoire, les espaces superflus sont retirés")
+    void createProduct_shouldRequireNameAndTrim() {
+        assertThrows(ResponseStatusException.class, () -> productService.createProduct(requestWith("   ", "ok", null)));
+
+        assertEquals("Pain Bio", productService.createProduct(requestWith("  Pain Bio  ", "ok", null)).getName());
+    }
+
+    @Test
+    @DisplayName("updateProduct : les nouvelles valeurs sont contrôlées comme à la création")
+    void updateProduct_shouldValidateInput() {
+        ProductResponse created = createFor("Pain", "merchant-1");
+
+        ProductRequest bad = new ProductRequest();
+        bad.setName("<b>gras</b>");
+        ResponseStatusException ex = assertThrows(ResponseStatusException.class,
+                () -> productService.updateProduct(created.getId(), bad, "merchant-1", false));
+
+        assertEquals(HttpStatus.BAD_REQUEST, ex.getStatusCode());
+        assertEquals("Pain", productService.getProductById(created.getId()).getName());
     }
 }

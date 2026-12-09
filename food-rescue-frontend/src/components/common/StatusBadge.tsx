@@ -12,7 +12,7 @@ import {
 import type { LucideIcon } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
-export type StatusKind = 'reservation' | 'delivery' | 'offer';
+type StatusKind = 'reservation' | 'delivery' | 'offer';
 type Tone = 'success' | 'info' | 'warning' | 'danger' | 'neutral' | 'violet';
 
 const TONES: Record<Tone, string> = {
@@ -56,11 +56,6 @@ const STATUSES: Record<StatusKind, Record<string, StatusDef>> = {
     CANCELLED: { label: 'Annulée', tone: 'danger', icon: Ban },
   },
 };
-
-export function statusLabel(kind: StatusKind, status?: string | null): string {
-  const key = (status ?? '').toUpperCase();
-  return STATUSES[kind][key]?.label ?? (status ?? 'Inconnu');
-}
 
 interface StatusBadgeProps {
   kind: StatusKind;

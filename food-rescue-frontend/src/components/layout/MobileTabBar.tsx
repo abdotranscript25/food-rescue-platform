@@ -23,14 +23,14 @@ export default function MobileTabBar() {
             <li key={item.to} className="flex-1">
               <NavLink
                 to={item.to}
-                className={({ isActive }) =>
+                className={({ isActive }: { isActive: boolean }) => // ⬅️ TYPAGE AJOUTÉ ICI
                   cn(
                     'relative flex flex-col items-center gap-1 px-1 py-2.5 text-[11px] font-medium transition-colors',
                     isActive ? 'text-primary' : 'text-muted-foreground'
                   )
                 }
               >
-                {({ isActive }) => (
+                {({ isActive }: { isActive: boolean }) => ( // ⬅️ TYPAGE AJOUTÉ ICI
                   <>
                     <span
                       className={cn(

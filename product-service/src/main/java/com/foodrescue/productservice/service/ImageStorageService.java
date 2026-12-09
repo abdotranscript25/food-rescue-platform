@@ -20,8 +20,10 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.nio.file.StandardOpenOption;
+import java.util.Arrays; // ⬅️ AJOUT
 import java.util.Iterator;
 import java.util.Locale;
+import java.util.Objects; // ⬅️ AJOUT
 import java.util.UUID;
 import java.util.regex.Pattern;
 
@@ -34,7 +36,7 @@ import java.util.regex.Pattern;
 @Service
 public class ImageStorageService {
 
-    private static final Pattern STORED_NAME = Pattern.compile("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\\.(png|jpg)$");
+    private static final Pattern STORED_NAME = Pattern.compile("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\\.(png|jpg)$"); // NOSONAR
     private static final byte[] PNG_SIGNATURE = {(byte) 0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A};
     private static final long MAX_PIXELS = 16_000_000L;
 
@@ -49,7 +51,20 @@ public class ImageStorageService {
 
     private Path root;
 
+    // ⬇️ MODIFIÉ : Ajout de equals et hashCode pour corriger l'alerte Sonar
     public record StoredImage(byte[] content, String contentType) {
+        @Override
+        public boolean equals(Object o) {
+            if (this == o) return true;
+            if (o == null || getClass() != o.getClass()) return false;
+            StoredImage that = (StoredImage) o;
+            return Arrays.equals(content, that.content) && Objects.equals(contentType, that.contentType);
+        }
+
+        @Override
+        public int hashCode() {
+            return 31 * Arrays.hashCode(content) + Objects.hashCode(contentType);
+        }
     }
 
     @PostConstruct

@@ -24,7 +24,7 @@ public class SecurityConfig {
                 .csrf(csrf -> csrf.disable()) // NOSONAR - API REST Stateless
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(auth -> auth
-                        // 1. GET : public
+                        // 1. GET : public (Cela inclut la lecture des images)
                         .requestMatchers(HttpMethod.GET, "/api/products/**").permitAll()
 
                         // 2. POST / PUT / DELETE : MERCHANT ou ADMIN (avec ou sans le préfixe ROLE_)

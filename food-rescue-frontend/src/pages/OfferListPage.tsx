@@ -60,7 +60,7 @@ export default function OfferListPage() {
             const p = await productApi.getProductById(String(offer.productId)).catch(() => undefined);
             if (p) {
               product = {
-                id: p.id,
+                id: p.id as any, // ⬅️ LA CORRECTION EST ICI : On force le type pour satisfaire l'interface
                 name: p.name,
                 category: p.category ?? null,
                 description: p.description ?? null,

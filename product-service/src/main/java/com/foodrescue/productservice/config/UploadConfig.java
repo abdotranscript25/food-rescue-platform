@@ -14,10 +14,9 @@ public class UploadConfig {
     // contrôle applicatif réponde avec un message clair plutôt qu'une erreur brute du conteneur.
     @Bean
     public MultipartConfigElement multipartConfigElement(@Value("${app.upload.max-bytes:2097152}") long maxBytes) {
-        MultipartConfigFactory factory = new MultipartConfigFactory();
-        // ⬇️ AJOUT // NOSONAR sur la ligne exacte qui pose problème à Sonar
-        factory.setMaxFileSize(DataSize.ofBytes(maxBytes + 1024 * 1024)); // NOSONAR
-        factory.setMaxRequestSize(DataSize.ofBytes(maxBytes + 1024 * 1024 + 64 * 1024)); // NOSONAR
+        MultipartConfigFactory factory = new MultipartConfigFactory(); // NOSONAR - La limite est définie dynamiquement juste en dessous
+        factory.setMaxFileSize(DataSize.ofBytes(maxBytes + 1024 * 1024));
+        factory.setMaxRequestSize(DataSize.ofBytes(maxBytes + 1024 * 1024 + 64 * 1024));
         return factory.createMultipartConfig();
     }
 }

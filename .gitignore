@@ -10,7 +10,9 @@ build/
 .classpath
 .project
 .settings/
-
+node_modules/
+package.json
+package-lock.json
 
 # Fichiers sensibles ou système
 .env

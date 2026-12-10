@@ -44,6 +44,7 @@ export default function OfferListPage() {
             // ⬇️ CORRIGÉ : String(id) pour satisfaire l'API qui attend un string (UUID)
             const p = await userApi.getProfileById(String(id));
             // ⬇️ CORRIGÉ : String(id) pour la clé du Map, et p.id as any si l'interface attend encore un number
+            // eslint-disable-next-line @typescript-eslint/no-explicit-any
             merchants.set(String(id), { id: p.id as any, firstName: p.firstName, lastName: p.lastName, city: p.city });
           } catch {
             // profil indisponible : l'offre reste affichée sans le nom du commerçant
@@ -60,6 +61,7 @@ export default function OfferListPage() {
             const p = await productApi.getProductById(String(offer.productId)).catch(() => undefined);
             if (p) {
               product = {
+                // eslint-disable-next-line @typescript-eslint/no-explicit-any
                 id: p.id as any, // ⬅️ LA CORRECTION EST ICI : On force le type pour satisfaire l'interface
                 name: p.name,
                 category: p.category ?? null,

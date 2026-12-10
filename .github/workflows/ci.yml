@@ -54,6 +54,16 @@ jobs:
           severity: 'CRITICAL,HIGH'
           exit-code: '0' # Mode informatif : ne bloque pas la pipeline pour l'instant
           format: 'table'
+          output: 'trivy-fs-report.txt' # ⬅️ AJOUT : Génère le fichier rapport
+
+      # ⬇️ AJOUT : Upload du rapport Trivy FS
+      - name: Upload Trivy FS report
+        if: always()
+        uses: actions/upload-artifact@50769540e7f4bd5e21e526ee35c689e35e0d6874 # v4.4.0
+        with:
+          name: trivy-fs-report
+          path: trivy-fs-report.txt
+          retention-days: 7
       # ⬆️ FIN DE L'AJOUT ⬆️
 
       - name: Set up Java 21
@@ -147,11 +157,9 @@ jobs:
       - name: Type-check and build
         run: npm run build
 
-      # Informatif pour l'instant : des alertes existent dans des fichiers déjà présents (composants shadcn, MapPicker).
-      # Retirez « continue-on-error » une fois le lint nettoyé pour en faire un contrôle bloquant.
+      # ⬇️ MODIFIÉ : Retrait de continue-on-error. Si le lint échoue, la pipeline s'arrête.
       - name: Lint
         run: npm run lint
-        continue-on-error: true
 
       # Audit des dépendances npm (équivalent frontend du scan Trivy) : informatif
       - name: Audit npm dependencies
@@ -248,6 +256,17 @@ jobs:
           ignore-unfixed: true
           vuln-type: 'os,library'
           severity: 'CRITICAL,HIGH'
+          output: 'trivy-${{ matrix.service }}-image-report.txt' # ⬅️ AJOUT : Génère le fichier rapport
+
+      # ⬇️ AJOUT : Upload du rapport Trivy Image
+      - name: Upload Trivy Image report
+        if: always()
+        uses: actions/upload-artifact@50769540e7f4bd5e21e526ee35c689e35e0d6874 # v4.4.0
+        with:
+          name: trivy-image-report-${{ matrix.service }}
+          path: trivy-${{ matrix.service }}-image-report.txt
+          retention-days: 7
+      # ⬆️ FIN DE L'AJOUT ⬆️
 
       # ⬇️ AJOUT : porte de sécurité BLOQUANTE : aucune image avec une vulnérabilité CRITIQUE corrigeable n'est publiée.
       # Pour repasser en mode informatif, mettez exit-code à '0'.

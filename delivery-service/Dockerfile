@@ -12,6 +12,11 @@ RUN --mount=type=cache,target=/root/.m2 mvn -B -q clean package -DskipTests
 # ---------- Étape 2 : image d'exécution (légère, sans Maven ni JDK) ----------
 FROM eclipse-temurin:21-jre-jammy
 
+# Mise à jour des paquets système pour corriger les CVE OS (dont CVE-2026-136270 sur glibc/locales)
+RUN apt-get update \
+ && apt-get upgrade -y --no-install-recommends \
+ && rm -rf /var/lib/apt/lists/*
+
 # Le service ne tourne PAS en administrateur : un attaquant qui prendrait la main sur l'application n'aurait que les droits de « app »
 RUN groupadd --system --gid 10001 app \
  && useradd --system --uid 10001 --gid app --no-create-home --shell /usr/sbin/nologin app

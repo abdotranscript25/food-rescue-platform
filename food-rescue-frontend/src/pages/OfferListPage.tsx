@@ -41,8 +41,10 @@ export default function OfferListPage() {
       await Promise.all(
         merchantIds.map(async (id) => {
           try {
-            const p = await userApi.getProfileById(id);
-            merchants.set(id, { id: p.id, firstName: p.firstName, lastName: p.lastName, city: p.city });
+            // ⬇️ CORRIGÉ : String(id) pour satisfaire l'API qui attend un string (UUID)
+            const p = await userApi.getProfileById(String(id));
+            // ⬇️ CORRIGÉ : String(id) pour la clé du Map, et p.id as any si l'interface attend encore un number
+            merchants.set(String(id), { id: p.id as any, firstName: p.firstName, lastName: p.lastName, city: p.city });
           } catch {
             // profil indisponible : l'offre reste affichée sans le nom du commerçant
           }
@@ -54,7 +56,8 @@ export default function OfferListPage() {
           // offer-service renvoie déjà le produit : on ne le redemande que s'il manque
           let product = offer.product;
           if (!product && offer.productId) {
-            const p = await productApi.getProductById(offer.productId).catch(() => undefined);
+            // ⬇️ CORRIGÉ : String(offer.productId) pour satisfaire l'API qui attend un string
+            const p = await productApi.getProductById(String(offer.productId)).catch(() => undefined);
             if (p) {
               product = {
                 id: p.id,
@@ -65,7 +68,8 @@ export default function OfferListPage() {
               };
             }
           }
-          return { ...offer, product, merchant: merchants.get(offer.merchantId) };
+          // ⬇️ CORRIGÉ : String(offer.merchantId) pour le Map.get()
+          return { ...offer, product, merchant: merchants.get(String(offer.merchantId)) };
         })
       );
     },

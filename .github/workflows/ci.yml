@@ -130,6 +130,10 @@ jobs:
           cache: 'npm'
           cache-dependency-path: ${{ env.FRONTEND_DIR }}/package-lock.json
 
+      # ⬇️ AJOUT : Vérifie que toutes les dépendances importées sont bien déclarées
+      - name: Check dependencies
+        run: node scripts/check-dependencies.mjs
+
       # « npm ci » installe EXACTEMENT les versions du package-lock.json (reproductible, plus sûr que « npm install »)
       # ⬇️ MODIFIÉ : ajout de --ignore-scripts pour satisfaire la règle de sécurité Sonar
       - name: Install dependencies

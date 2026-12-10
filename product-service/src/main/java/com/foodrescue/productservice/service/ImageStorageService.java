@@ -20,10 +20,10 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.nio.file.StandardOpenOption;
-import java.util.Arrays; // ⬅️ AJOUT
+import java.util.Arrays;
 import java.util.Iterator;
 import java.util.Locale;
-import java.util.Objects; // ⬅️ AJOUT
+import java.util.Objects;
 import java.util.UUID;
 import java.util.regex.Pattern;
 
@@ -51,7 +51,7 @@ public class ImageStorageService {
 
     private Path root;
 
-    // ⬇️ MODIFIÉ : Ajout de equals et hashCode pour corriger l'alerte Sonar
+    // ⬇️ MODIFIÉ : Ajout de toString, equals et hashCode pour corriger l'alerte Sonar
     public record StoredImage(byte[] content, String contentType) {
         @Override
         public boolean equals(Object o) {
@@ -64,6 +64,11 @@ public class ImageStorageService {
         @Override
         public int hashCode() {
             return 31 * Arrays.hashCode(content) + Objects.hashCode(contentType);
+        }
+
+        @Override
+        public String toString() {
+            return "StoredImage[content=" + Arrays.toString(content) + ", contentType=" + contentType + "]";
         }
     }
 

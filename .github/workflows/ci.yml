@@ -287,6 +287,29 @@ jobs:
         run: docker push --all-tags ${{ env.DOCKER_NAMESPACE }}/${{ matrix.service }}
 
   # ==========================================================
+  # JOB 2b : Docker Gate
+  # Un seul check stable qui résume toute la matrice Docker.
+  # C'est CE check qu'on rend obligatoire dans la protection de main
+  # (les jobs de la matrice ont un suffixe "(service)" et ne matchent pas).
+  # ==========================================================
+  docker-gate:
+    name: Docker Gate
+    needs: [build-test-analyze, docker-scan-push]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check Docker matrix result
+        run: |
+          echo "build-test-analyze : ${{ needs.build-test-analyze.result }}"
+          echo "docker-scan-push   : ${{ needs.docker-scan-push.result }}"
+          if [ "${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}" = "true" ]; then
+            echo "::error::Le build/scan Docker a échoué ou a été annulé"
+            exit 1
+          fi
+          echo "Tous les builds Docker sont OK"
+
+  # ==========================================================
   # JOB 3 : Détection de secrets (Secret Scanning avec Gitleaks)
   # ==========================================================
   secret-scan:

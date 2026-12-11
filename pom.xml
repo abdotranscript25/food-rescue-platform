@@ -29,8 +29,8 @@
         <commons-fileupload.version>1.6.0</commons-fileupload.version>
         <micrometer.version>1.15.12</micrometer.version>
         <tomcat.version>10.1.59</tomcat.version>
-        <spring-framework.version>6.2.19</spring-framework.version>
-        <spring-data-commons.version>3.5.12</spring-data-commons.version>
+        <spring-framework.version>7.1.0</spring-framework.version>
+        <spring-data-commons.version>4.2.0</spring-data-commons.version>
 
         <!-- Propriétés de versions corrigées ciblées (CVE delivery-service) -->
         <amqp-client.version>5.34.0</amqp-client.version>

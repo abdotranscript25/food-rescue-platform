@@ -7,7 +7,7 @@
 	<parent>
 		<groupId>org.springframework.boot</groupId>
 		<artifactId>spring-boot-starter-parent</artifactId>
-		<version>3.5.14</version>
+		<version>4.2.0</version>
 		<relativePath/>
 	</parent>
 
@@ -19,7 +19,7 @@
 
 	<properties>
 		<java.version>21</java.version>
-		<spring-cloud.version>2025.0.0</spring-cloud.version>
+		<spring-cloud.version>2026.0.0</spring-cloud.version>
 
 		<!-- Propriétés de versions corrigées ciblées (CVE api-gateway) -->
 		<netty.version>4.1.137.Final</netty.version>
@@ -30,10 +30,10 @@
 		<httpcore5.version>5.4.3</httpcore5.version>
 		<!-- ⬇️ AJOUT : Propriétés manquantes pour couvrir les CVE -->
 		<tomcat.version>10.1.59</tomcat.version>
-		<spring-framework.version>6.2.19</spring-framework.version>
+		<spring-framework.version>7.1.0</spring-framework.version>
 		<!-- ⬇️ AJOUT (rapport Trivy api-gateway) : micrometer-core 1.15.11 (2 CVE HIGH) et spring-cloud-gateway-server 4.3.0 (CVE-2025-41253) -->
 		<micrometer.version>1.15.12</micrometer.version>
-		<spring-cloud-gateway.version>4.3.2</spring-cloud-gateway.version>
+		<spring-cloud-gateway.version>4.3.5</spring-cloud-gateway.version>
 	</properties>
 
 	<dependencies>

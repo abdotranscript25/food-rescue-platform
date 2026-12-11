@@ -23,7 +23,7 @@
 		<tomcat.version>10.1.59</tomcat.version>
 		<jackson-bom.version>2.21.8</jackson-bom.version>
 		<spring-framework.version>6.2.19</spring-framework.version>
-		<amqp-client.version>5.34.0</amqp-client.version>
+		<amqp-client.version>5.38.0</amqp-client.version>
 		<micrometer.version>1.15.12</micrometer.version>
 		<httpcore5.version>5.4.3</httpcore5.version>
 		<bcprov.version>1.85</bcprov.version>

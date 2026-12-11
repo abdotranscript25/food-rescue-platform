@@ -19,7 +19,7 @@
         <jjwt.version>0.12.6</jjwt.version>
 
         <!-- Propriétés de versions corrigées ciblées (CVE delivery-service) -->
-        <amqp-client.version>5.34.0</amqp-client.version>
+        <amqp-client.version>5.38.0</amqp-client.version>
         <!-- ⬇️ AJOUT : Propriétés manquantes pour couvrir les CVE de Tomcat, Jackson, etc. -->
         <jackson-bom.version>2.21.8</jackson-bom.version>
         <tomcat.version>10.1.59</tomcat.version>

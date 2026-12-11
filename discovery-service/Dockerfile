@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1.7
 
 # ---------- Étape 1 : compilation ----------
-FROM maven:3.9.9-eclipse-temurin-21 AS build
+FROM maven:3.10.0-eclipse-temurin-27 AS build
 WORKDIR /app
 COPY pom.xml .
 # Le cache Maven est conservé entre deux constructions (BuildKit) : les dépendances ne sont pas retéléchargées

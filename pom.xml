@@ -33,7 +33,7 @@
         <spring-data-commons.version>3.5.12</spring-data-commons.version>
 
         <!-- Propriétés de versions corrigées ciblées (CVE delivery-service) -->
-        <amqp-client.version>5.34.0</amqp-client.version>
+        <amqp-client.version>5.38.0</amqp-client.version>
 
         <!-- Propriétés de versions corrigées ciblées (CVE discovery-service) -->
         <freemarker.version>2.3.35</freemarker.version>

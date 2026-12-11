@@ -73,3 +73,5 @@ export default defineConfig([
 ])
 
 ```
+
+<!-- test ci: verification des scans de la pipeline -->

@@ -31,7 +31,7 @@
 		<xstream.version>1.4.21</xstream.version>
 		<commons-fileupload.version>1.6.0</commons-fileupload.version>
 		<!-- ⬇️ AJOUT (rapport Trivy notification-service) : netty-codec / netty-handler 4.1.132 (8 CVE dont 1 critique) -->
-		<netty.version>4.1.137.Final</netty.version>
+		<netty.version>4.2.22.Final</netty.version>
 	</properties>
 
 	<dependencies>

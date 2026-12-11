@@ -18,7 +18,7 @@
         <sonar.projectKey>abdotranscript25_food-rescue-platform</sonar.projectKey>
 
         <!-- Propriétés de versions corrigées ciblées (CVE api-gateway) -->
-        <netty.version>4.1.137.Final</netty.version>
+        <netty.version>4.2.22.Final</netty.version>
         <jackson-bom.version>2.21.8</jackson-bom.version>
         <bcprov.version>1.85</bcprov.version>
         <guava.version>33.7.2-jre</guava.version>

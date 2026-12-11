@@ -10,7 +10,7 @@ COPY src ./src
 RUN --mount=type=cache,target=/root/.m2 mvn -B -q clean package -DskipTests
 
 # ---------- Étape 2 : image d'exécution (légère, sans Maven ni JDK) ----------
-FROM eclipse-temurin:21-jre-jammy
+FROM eclipse-temurin:25-jre-jammy
 
 # Mise à jour des paquets système pour corriger les CVE OS (dont CVE-2026-136270 sur glibc/locales)
 RUN apt-get update \

@@ -213,6 +213,7 @@ services:
       SPRING_RABBITMQ_PORT: 5672
       SPRING_RABBITMQ_USERNAME: guest
       SPRING_RABBITMQ_PASSWORD: guest
+      RESERVATION_PAYMENT_PENDING_ENABLED: "true" # ⬅️ AJOUT : Active le statut PENDING avant paiement
     depends_on:
       - eureka-server
       - postgres-reservations

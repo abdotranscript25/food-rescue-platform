@@ -252,11 +252,11 @@ class ReservationControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.consumerId").value(CONSUMER_ID))
                 .andExpect(jsonPath("$.quantity").value(2))
-                .andExpect(jsonPath("$.status").value("CONFIRMED"))
+                .andExpect(jsonPath("$.status").value("PENDING")) // ⬅️ MODIFIÉ : On attend PENDING maintenant
                 .andExpect(jsonPath("$.totalPrice").value(10.00));
 
         verify(offerClient, times(1)).decrementStock(1L, 2);
-        verify(rabbitTemplate, times(1)).convertAndSend(anyString(), anyString(), any(Object.class));
+        verify(rabbitTemplate, never()).convertAndSend(anyString(), anyString(), any(Object.class)); // ⬅️ MODIFIÉ : Pas d'événement immédiat en mode PENDING
     }
 
     @Test

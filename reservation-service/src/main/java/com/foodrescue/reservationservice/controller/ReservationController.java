@@ -274,6 +274,10 @@ public class ReservationController {
         if (reservationDto.getQuantity() == null || reservationDto.getQuantity() <= 0) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "La quantité doit être supérieure à zéro.");
         }
+        // ⬇️ AJOUT : plafond raisonnable (évite des quantités aberrantes envoyées à la main)
+        if (reservationDto.getQuantity() > 100) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "La quantité ne peut pas dépasser 100 par réservation.");
+        }
 
         // ⬇️ AJOUT : l'utilisateur doit être authentifié (déjà imposé par SecurityConfig, double sécurité)
         if (principal == null) {

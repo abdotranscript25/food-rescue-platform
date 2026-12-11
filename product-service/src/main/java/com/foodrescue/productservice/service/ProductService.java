@@ -4,6 +4,7 @@ import com.foodrescue.productservice.dto.ProductRequest;
 import com.foodrescue.productservice.dto.ProductResponse;
 import com.foodrescue.productservice.entity.Product;
 import com.foodrescue.productservice.repository.ProductRepository;
+import com.foodrescue.productservice.util.InputRules; // ⬅️ AJOUT
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus; // ⬅️ AJOUT
 import org.springframework.stereotype.Service;
@@ -17,7 +18,18 @@ public class ProductService {
 
     private final ProductRepository productRepository;
 
+    // ⬇️ AJOUT : contrôle et nettoyage des saisies (liste blanche de caractères, longueurs, URL d'image en https ou fichier envoyé)
+    private void validate(ProductRequest request, boolean creating) {
+        request.setName(InputRules.label("Nom du produit", request.getName(), 100, creating));
+        request.setCategory(InputRules.label("Catégorie", request.getCategory(), 50, false));
+        request.setDescription(InputRules.text("Description", request.getDescription(), 1000, false));
+        request.setImageUrl(InputRules.imageUrl(request.getImageUrl()));
+        request.setAllergens(InputRules.label("Allergènes", request.getAllergens(), 200, false));
+        request.setMerchantId(InputRules.identifier("Identifiant du marchand", request.getMerchantId(), false));
+    }
+
     public ProductResponse createProduct(ProductRequest request) {
+        validate(request, true);
         Product product = Product.builder()
                 .name(request.getName())
                 .category(request.getCategory())
@@ -62,6 +74,7 @@ public class ProductService {
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Produit introuvable avec l'ID: " + id));
 
         assertOwnerOrAdmin(product, callerId, admin);
+        validate(request, false); // ⬅️ AJOUT
 
         if (request.getName() != null) product.setName(request.getName());
         if (request.getCategory() != null) product.setCategory(request.getCategory());

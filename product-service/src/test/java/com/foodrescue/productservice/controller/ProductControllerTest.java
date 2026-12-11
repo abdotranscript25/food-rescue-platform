@@ -391,4 +391,55 @@ class ProductControllerTest {
                         .header("Authorization", BEARER))
                 .andExpect(status().isNotFound());
     }
+
+    @Test
+    @WithMockUser(username = "martin@test.com", roles = "MERCHANT")
+    @DisplayName("POST /api/products : nom contenant du HTML → 400 avec message")
+    void createProduct_shouldRejectHtmlName() throws Exception {
+        tokenBelongsTo("merchant-A");
+
+        mockMvc.perform(post("/api/products")
+                        .header("Authorization", BEARER)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request("<script>alert(1)</script>", "merchant-A"))))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.containsString("Nom du produit")));
+
+        assertEquals(0, productRepository.count());
+    }
+
+    @Test
+    @WithMockUser(username = "martin@test.com", roles = "MERCHANT")
+    @DisplayName("POST /api/products : adresse d'image javascript: → 400")
+    void createProduct_shouldRejectDangerousImageUrl() throws Exception {
+        tokenBelongsTo("merchant-A");
+        ProductRequest request = request("Pain", "merchant-A");
+        request.setImageUrl("javascript:alert(1)");
+
+        mockMvc.perform(post("/api/products")
+                        .header("Authorization", BEARER)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    @WithMockUser(username = "martin@test.com", roles = "MERCHANT")
+    @DisplayName("POST /api/products : JSON mal formé → 400 avec message")
+    void createProduct_shouldRejectMalformedJson() throws Exception {
+        mockMvc.perform(post("/api/products")
+                        .header("Authorization", BEARER)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{pas du json"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value("Requête invalide : le format des données envoyées est incorrect."));
+    }
+
+    @Test
+    @DisplayName("GET /api/products/abc : identifiant non numérique → 400 avec message")
+    void getProductById_shouldRejectNonNumericId() throws Exception {
+        mockMvc.perform(get("/api/products/abc"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value("Paramètre « id » invalide."));
+    }
 }

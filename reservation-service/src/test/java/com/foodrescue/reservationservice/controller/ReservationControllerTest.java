@@ -115,6 +115,20 @@ class ReservationControllerTest {
                 .build();
     }
 
+    private OfferResponse offerWith(String status, LocalDateTime expiresAt) {
+        return OfferResponse.builder()
+                .id(1L)
+                .merchantId(MERCHANT_ID)
+                .productId(1L)
+                .originalPrice(new BigDecimal("15.00"))
+                .discountedPrice(new BigDecimal("5.00"))
+                .quantity(10)
+                .remainingQuantity(10)
+                .status(status)
+                .expiresAt(expiresAt)
+                .build();
+    }
+
     private UserProfileResponse profile(String id, String email, Double latitude, Double longitude) {
         UserProfileResponse profile = new UserProfileResponse();
         profile.setId(id);
@@ -238,11 +252,11 @@ class ReservationControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.consumerId").value(CONSUMER_ID))
                 .andExpect(jsonPath("$.quantity").value(2))
-                .andExpect(jsonPath("$.status").value("CONFIRMED"))
+                .andExpect(jsonPath("$.status").value("PENDING")) // ⬅️ MODIFIÉ : On attend PENDING maintenant
                 .andExpect(jsonPath("$.totalPrice").value(10.00));
 
         verify(offerClient, times(1)).decrementStock(1L, 2);
-        verify(rabbitTemplate, times(1)).convertAndSend(anyString(), anyString(), any(Object.class));
+        verify(rabbitTemplate, never()).convertAndSend(anyString(), anyString(), any(Object.class)); // ⬅️ MODIFIÉ : Pas d'événement immédiat en mode PENDING
     }
 
     @Test
@@ -451,9 +465,7 @@ class ReservationControllerTest {
     @DisplayName("POST /api/reservations : offre non disponible → 400")
     void createReservation_shouldFailIfOfferNotAvailable() throws Exception {
         aliceIsKnownWithLocation();
-        OfferResponse offer = mockOffer(10);
-        offer.setStatus("CANCELLED");
-        when(offerClient.getOfferById(1L)).thenReturn(offer);
+        when(offerClient.getOfferById(1L)).thenReturn(offerWith("CANCELLED", null));
 
         mockMvc.perform(post("/api/reservations")
                         .contentType(MediaType.APPLICATION_JSON)
@@ -467,9 +479,7 @@ class ReservationControllerTest {
     @DisplayName("POST /api/reservations : offre expirée → 400")
     void createReservation_shouldFailIfOfferExpired() throws Exception {
         aliceIsKnownWithLocation();
-        OfferResponse offer = mockOffer(10);
-        offer.setExpiresAt(LocalDateTime.now().minusHours(1));
-        when(offerClient.getOfferById(1L)).thenReturn(offer);
+        when(offerClient.getOfferById(1L)).thenReturn(offerWith("AVAILABLE", LocalDateTime.now().minusHours(1)));
 
         mockMvc.perform(post("/api/reservations")
                         .contentType(MediaType.APPLICATION_JSON)
@@ -498,6 +508,17 @@ class ReservationControllerTest {
                         .content(json(Map.of("offerId", 1, "quantity", 0))))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.message").value("La quantité doit être supérieure à zéro."));
+    }
+
+    @Test
+    @WithMockUser(username = ALICE, roles = "CONSUMER")
+    @DisplayName("POST /api/reservations : quantité excessive (> 100) → 400")
+    void createReservation_shouldFailIfQuantityTooLarge() throws Exception {
+        mockMvc.perform(post("/api/reservations")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json(Map.of("offerId", 1, "quantity", 101))))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value("La quantité ne peut pas dépasser 100 par réservation."));
     }
 
     @Test

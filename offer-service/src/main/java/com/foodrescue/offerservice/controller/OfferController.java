@@ -8,6 +8,7 @@ import com.foodrescue.offerservice.entity.OfferStatus;
 import com.foodrescue.offerservice.repository.OfferRepository;
 import com.foodrescue.offerservice.security.JwtService;
 import com.foodrescue.offerservice.service.OfferStockService; // ⬅️ AJOUT
+import com.foodrescue.offerservice.util.InputRules; // ⬅️ AJOUT
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.Authentication; // ⬅️ AJOUT
@@ -15,6 +16,7 @@ import org.springframework.security.core.GrantedAuthority; // ⬅️ AJOUT
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.stream.Collectors;
@@ -137,6 +139,11 @@ public class OfferController {
         if (offerDto.getQuantity() == null || offerDto.getQuantity() <= 0) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "La quantité doit être > 0.");
         }
+        validateFields(offerDto); // ⬅️ AJOUT : saisies contrôlées (titre, description, prix, quantité, date)
+        if (offerDto.getOriginalPrice() != null && offerDto.getDiscountedPrice() != null
+                && offerDto.getDiscountedPrice().compareTo(offerDto.getOriginalPrice()) >= 0) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Le prix remisé doit être inférieur au prix original.");
+        }
 
         Offer offer = mapToEntity(offerDto);
 
@@ -159,6 +166,7 @@ public class OfferController {
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Offre introuvable"));
 
         assertOwnerOrAdmin(offer, authentication, authHeader); // ⬅️ AJOUT : seul le marchand propriétaire peut modifier
+        validateFields(offerDetails); // ⬅️ AJOUT : saisies contrôlées
 
         if (offerDetails.getProductId() != null) offer.setProductId(offerDetails.getProductId());
         if (offerDetails.getTitle() != null) offer.setTitle(offerDetails.getTitle());
@@ -181,6 +189,11 @@ public class OfferController {
         }
         if (offerDetails.getExpiresAt() != null) offer.setExpiresAt(offerDetails.getExpiresAt());
 
+        // ⬇️ AJOUT : cohérence des prix après modification (le prix remisé reste inférieur au prix original)
+        if (offer.getOriginalPrice() != null && offer.getDiscountedPrice() != null
+                && offer.getDiscountedPrice().compareTo(offer.getOriginalPrice()) >= 0) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Le prix remisé doit être inférieur au prix original.");
+        }
         Offer updatedOffer = offerRepository.save(offer);
         return mapToDto(enrichOfferWithProduct(updatedOffer));
     }
@@ -253,6 +266,20 @@ public class OfferController {
     // ==========================================
     // SÉCURITÉ (⬇️ AJOUT : contrôle de propriété)
     // ==========================================
+
+    // ⬇️ AJOUT : contrôle et nettoyage des saisies d'une offre. Les champs absents (null) sont ignorés (mise à jour partielle).
+    private static final BigDecimal MAX_PRICE = new BigDecimal("100000");
+
+    private void validateFields(OfferDto dto) {
+        dto.setTitle(InputRules.label("Titre", dto.getTitle(), 120, false));
+        dto.setDescription(InputRules.text("Description", dto.getDescription(), 1000, false));
+        InputRules.money("Prix original", dto.getOriginalPrice(), MAX_PRICE);
+        InputRules.money("Prix remisé", dto.getDiscountedPrice(), MAX_PRICE);
+        InputRules.intInRange("Quantité", dto.getQuantity(), 1, 10000);
+        if (dto.getExpiresAt() != null && dto.getExpiresAt().isBefore(LocalDateTime.now())) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "La date d'expiration doit être dans le futur.");
+        }
+    }
 
     private boolean hasAuthority(Authentication authentication, String... authorities) {
         if (authentication == null) {

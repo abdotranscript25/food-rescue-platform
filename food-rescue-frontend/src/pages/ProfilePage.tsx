@@ -15,7 +15,8 @@ import { userApi } from '@/api/userApi';
 import { useAuth } from '@/hooks/useAuth';
 import { getErrorMessage } from '@/lib/errors';
 import { initials } from '@/lib/format';
-import { roleLabel } from '@/lib/roles';
+import { checkLabel, checkName } from '@/lib/validation';
+import { hasRole, roleLabel } from '@/lib/roles';
 import { cn } from '@/lib/utils';
 import { useAuthStore } from '@/store/authStore';
 
@@ -69,6 +70,7 @@ export default function ProfilePage() {
 
   // Synchroniser les champs si le store change
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- synchronisation volontaire avec le store
     setFirstName(authState.firstName || '');
     setLastName(authState.lastName || '');
   }, [authState.firstName, authState.lastName]);
@@ -83,6 +85,7 @@ export default function ProfilePage() {
 
   useEffect(() => {
     if (!profile) return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- initialisation du formulaire depuis le profil chargé
     setLatitude(profile.latitude ?? null);
     setLongitude(profile.longitude ?? null);
     setSelectedAddress(profile.address ?? '');
@@ -208,6 +211,11 @@ export default function ProfilePage() {
             e.preventDefault();
             setProfileSuccess('');
             setProfileError('');
+            const problem = checkName('Prénom', firstName) ?? checkName('Nom', lastName) ?? checkLabel('Adresse', selectedAddress, 200, false);
+            if (problem) {
+              setProfileError(problem);
+              return;
+            }
             saveProfile.mutate();
           }}
           className="surface space-y-6 p-6 sm:p-8"
@@ -237,7 +245,7 @@ export default function ProfilePage() {
               {hasLocation && <span className="rounded-full bg-primary/12 px-2.5 py-0.5 text-xs font-semibold text-primary">Enregistrée</span>}
             </div>
             <p className="text-sm text-muted-foreground">
-              {role === 'MERCHANT' || role === 'ROLE_MERCHANT'
+              {hasRole(role, 'MERCHANT')
                 ? 'Placez le curseur sur votre boutique pour que les livreurs puissent la trouver.'
                 : 'Placez le curseur sur votre adresse de livraison. Elle n\'est partagée qu\'avec le livreur de votre commande.'}
             </p>

@@ -44,7 +44,7 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.DELETE, "/api/reservations/**")
                         .hasAuthority("ROLE_ADMIN")
 
-                        // Actuator (déjà présent et parfait pour Prometheus)
+                        // Actuator
                         .requestMatchers("/actuator/**").permitAll()
 
                         // Tout le reste

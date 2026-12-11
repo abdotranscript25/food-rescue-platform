@@ -12,11 +12,13 @@ import { LeafSpinner } from '@/components/brand/BrandLoader';
 import ConfirmDialog from '@/components/common/ConfirmDialog';
 import EmptyState from '@/components/common/EmptyState';
 import PageHeader from '@/components/common/PageHeader';
+import ImageUploadField from '@/components/products/ImageUploadField';
 import { productApi } from '@/api/productApi';
 import type { ProductRequest, ProductResponse } from '@/api/productApi';
 import { getErrorMessage } from '@/lib/errors';
 import { resolveImageUrl } from '@/lib/format';
 import { stagger } from '@/lib/motion';
+import { checkImageUrl, checkLabel, checkText } from '@/lib/validation';
 import { useAuthStore } from '@/store/authStore';
 
 const CATEGORIES = [
@@ -48,6 +50,7 @@ export default function MyProductsPage() {
   const [editingProduct, setEditingProduct] = useState<ProductResponse | null>(null);
   const [toDelete, setToDelete] = useState<ProductResponse | null>(null);
   const [formData, setFormData] = useState<ProductRequest>(emptyForm(merchantId));
+  const [formErrors, setFormErrors] = useState<Record<string, string>>({});
 
   // Toutes les requêtes passent par axiosClient : adresse de l'API configurable (VITE_API_URL) et cookie de session envoyé automatiquement
   const { data: products = [], isLoading, error } = useQuery({
@@ -60,6 +63,7 @@ export default function MyProductsPage() {
     setIsDialogOpen(false);
     setEditingProduct(null);
     setFormData(emptyForm(merchantId));
+    setFormErrors({});
   };
 
   const refresh = () => queryClient.invalidateQueries({ queryKey: ['products', merchantId] });
@@ -117,8 +121,25 @@ export default function MyProductsPage() {
     setIsDialogOpen(true);
   };
 
+  // Contrôle des saisies avant envoi (le serveur refait les mêmes contrôles)
+  const validateForm = (): Record<string, string> => {
+    const errors: Record<string, string> = {};
+    const name = checkLabel('Nom du produit', formData.name, 100, true);
+    const description = checkText('Description', formData.description, 1000, false);
+    const allergens = checkLabel('Allergènes', formData.allergens, 200, false);
+    const imageUrl = checkImageUrl(formData.imageUrl);
+    if (name) errors.name = name;
+    if (description) errors.description = description;
+    if (allergens) errors.allergens = allergens;
+    if (imageUrl) errors.imageUrl = imageUrl;
+    return errors;
+  };
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    const errors = validateForm();
+    setFormErrors(errors);
+    if (Object.keys(errors).length > 0) return;
     if (editingProduct) {
       updateMutation.mutate({ id: editingProduct.id, data: formData });
     } else {
@@ -247,7 +268,8 @@ export default function MyProductsPage() {
           <form onSubmit={handleSubmit} className="space-y-5">
             <div className="space-y-2">
               <Label htmlFor="name">Nom du produit</Label>
-              <Input id="name" required className="h-11 rounded-xl" value={formData.name} onChange={(e) => setFormData({ ...formData, name: e.target.value })} placeholder="Ex : Panier boulangerie surprise" />
+              <Input id="name" required maxLength={100} className="h-11 rounded-xl" value={formData.name} onChange={(e) => setFormData({ ...formData, name: e.target.value })} placeholder="Ex : Panier boulangerie surprise" />
+              {formErrors.name && <p className="text-xs text-destructive">{formErrors.name}</p>}
             </div>
 
             <div className="grid gap-4 sm:grid-cols-2">
@@ -268,7 +290,8 @@ export default function MyProductsPage() {
               </div>
               <div className="space-y-2">
                 <Label htmlFor="allergens">Allergènes</Label>
-                <Input id="allergens" className="h-11 rounded-xl" value={formData.allergens ?? ''} onChange={(e) => setFormData({ ...formData, allergens: e.target.value })} placeholder="Ex : gluten, lait" />
+                <Input id="allergens" maxLength={200} className="h-11 rounded-xl" value={formData.allergens ?? ''} onChange={(e) => setFormData({ ...formData, allergens: e.target.value })} placeholder="Ex : gluten, lait" />
+                {formErrors.allergens && <p className="text-xs text-destructive">{formErrors.allergens}</p>}
               </div>
             </div>
 
@@ -281,15 +304,14 @@ export default function MyProductsPage() {
                 value={formData.description}
                 onChange={(e) => setFormData({ ...formData, description: e.target.value })}
                 placeholder="Détails sur le produit…"
+                maxLength={1000}
               />
+              {formErrors.description && <p className="text-xs text-destructive">{formErrors.description}</p>}
             </div>
 
             <div className="space-y-2">
-              <Label htmlFor="imageUrl">URL de l'image</Label>
-              <Input id="imageUrl" className="h-11 rounded-xl" value={formData.imageUrl ?? ''} onChange={(e) => setFormData({ ...formData, imageUrl: e.target.value })} placeholder="https://images.unsplash.com/…" />
-              {formData.imageUrl && (
-                <img src={formData.imageUrl} alt="Aperçu" className="mt-2 h-36 w-full rounded-2xl object-cover" onError={(e) => ((e.currentTarget as HTMLImageElement).style.display = 'none')} />
-              )}
+              <Label>Image du produit</Label>
+              <ImageUploadField value={formData.imageUrl ?? ''} onChange={(url) => setFormData({ ...formData, imageUrl: url })} error={formErrors.imageUrl} />
             </div>
 
             <div className="flex items-center justify-between rounded-2xl bg-muted/60 p-4">

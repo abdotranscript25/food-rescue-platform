@@ -4,6 +4,8 @@ import com.foodrescue.authservice.dto.*;
 import com.foodrescue.authservice.entity.User;
 import com.foodrescue.authservice.repository.UserRepository;
 import com.foodrescue.authservice.service.AuthService;
+import com.foodrescue.authservice.service.JwtService; // ⬅️ AJOUT
+import com.foodrescue.authservice.util.InputRules; // ⬅️ AJOUT
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value; // ⬅️ AJOUT
 import org.springframework.http.HttpHeaders;
@@ -19,6 +21,7 @@ public class AuthController {
 
     private final AuthService authService;
     private final UserRepository userRepository;
+    private final JwtService jwtService; // ⬅️ AJOUT : durée de vie du jeton = durée du cookie
 
     // ⬇️ AJOUT : attributs du cookie JWT configurables (défauts = développement local, comportement inchangé).
     // En production (HTTPS) : app.cookie.secure=true ; si le frontend et l'API sont sur des domaines différents : app.cookie.same-site=None
@@ -34,7 +37,7 @@ public class AuthController {
 
         // ⬇️ AJOUT : l'utilisateur est connecté dès son inscription (le frontend l'envoie directement sur le tableau de bord)
         return ResponseEntity.ok()
-                .header(HttpHeaders.SET_COOKIE, buildJwtCookie(authResponse.getToken(), 24 * 60 * 60).toString())
+                .header(HttpHeaders.SET_COOKIE, buildJwtCookie(authResponse.getToken(), jwtService.getExpirationSeconds()).toString())
                 .body(authResponse);
     }
 
@@ -46,7 +49,7 @@ public class AuthController {
             return ResponseEntity.ok(authResponse);
         }
 
-        ResponseCookie jwtCookie = buildJwtCookie(authResponse.getToken(), 24 * 60 * 60); // ⬅️ MODIFIÉ : attributs configurables
+        ResponseCookie jwtCookie = buildJwtCookie(authResponse.getToken(), jwtService.getExpirationSeconds()); // ⬅️ MODIFIÉ : attributs configurables
 
         return ResponseEntity.ok()
                 .header(HttpHeaders.SET_COOKIE, jwtCookie.toString())
@@ -93,11 +96,25 @@ public class AuthController {
     public ResponseEntity<?> mfaValidate(@RequestBody MfaValidateRequest request) {
         AuthResponse authResponse = authService.mfaValidate(request);
 
-        ResponseCookie jwtCookie = buildJwtCookie(authResponse.getToken(), 24 * 60 * 60); // ⬅️ MODIFIÉ : mêmes attributs que le login
+        ResponseCookie jwtCookie = buildJwtCookie(authResponse.getToken(), jwtService.getExpirationSeconds()); // ⬅️ MODIFIÉ : mêmes attributs que le login
 
         return ResponseEntity.ok()
                 .header(HttpHeaders.SET_COOKIE, jwtCookie.toString())
                 .body(authResponse);
+    }
+
+    // ⬇️ AJOUT : renouvelle la session tant que l'utilisateur est actif (le frontend l'appelle périodiquement s'il y a eu de l'activité).
+    // Sans appel (utilisateur inactif), le jeton expire tout seul : c'est le délai d'inactivité de la session.
+    @PostMapping("/refresh")
+    public ResponseEntity<Void> refresh(
+            Authentication authentication,
+            @RequestHeader(value = "Authorization", required = false) String authHeader
+    ) {
+        String token = (authHeader != null && authHeader.startsWith("Bearer ")) ? authHeader.substring(7) : null;
+        AuthResponse refreshed = authService.refresh(authentication.getName(), token);
+        return ResponseEntity.noContent()
+                .header(HttpHeaders.SET_COOKIE, buildJwtCookie(refreshed.getToken(), jwtService.getExpirationSeconds()).toString())
+                .build();
     }
 
     @PutMapping("/update-password")
@@ -119,8 +136,11 @@ public class AuthController {
         User user = userRepository.findByEmail(email)
                 .orElseThrow(() -> new RuntimeException("Utilisateur introuvable."));
 
-        if (request.getFirstName() != null) user.setFirstName(request.getFirstName());
-        if (request.getLastName() != null) user.setLastName(request.getLastName());
+        // ⬇️ MODIFIÉ : saisies contrôlées (lettres, espaces, apostrophes, tirets) avant enregistrement
+        String firstName = InputRules.name("Prénom", request.getFirstName(), false);
+        String lastName = InputRules.name("Nom", request.getLastName(), false);
+        if (firstName != null) user.setFirstName(firstName);
+        if (lastName != null) user.setLastName(lastName);
 
         userRepository.save(user);
         return ResponseEntity.ok().body("Profil mis à jour dans la base Auth avec succès.");

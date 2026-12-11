@@ -68,9 +68,21 @@ class DeliveryServiceTest {
     }
 
     private FeignException feignWithStatus(int status) {
-        FeignException exception = mock(FeignException.class);
-        when(exception.status()).thenReturn(status);
-        return exception;
+        return FeignException.errorStatus(
+                "methodKey",
+                feign.Response.builder()
+                        .status(status)
+                        .reason("Simulated Feign Error")
+                        .request(feign.Request.create(
+                                feign.Request.HttpMethod.GET,
+                                "/test",
+                                java.util.Map.of(),
+                                null,
+                                null,
+                                null
+                        ))
+                        .build()
+        );
     }
 
     private int statusCodeOf(ResponseStatusException ex) {
@@ -198,10 +210,7 @@ class DeliveryServiceTest {
     @DisplayName("acceptDelivery : la course est annulée si la réservation n'existe plus (404)")
     void acceptDelivery_ShouldCancelDelivery_WhenReservationNotFound() {
         when(deliveryRepository.findWithLockById(1L)).thenReturn(Optional.of(delivery));
-
-        // ⬇️ CORRECTION : Séparation de l'exception Mockito
-        FeignException notFoundEx = feignWithStatus(404);
-        when(reservationClient.getReservationById(100L)).thenThrow(notFoundEx);
+        when(reservationClient.getReservationById(100L)).thenThrow(feignWithStatus(404));
 
         ResponseStatusException ex = assertThrows(ResponseStatusException.class,
                 () -> deliveryService.acceptDelivery(1L, "driver-123"));
@@ -214,11 +223,7 @@ class DeliveryServiceTest {
     @DisplayName("acceptDelivery : le livreur n'est pas bloqué si le reservation-service répond en erreur (500)")
     void acceptDelivery_ShouldContinue_WhenReservationServiceFails() {
         when(deliveryRepository.findWithLockById(1L)).thenReturn(Optional.of(delivery));
-
-        // ⬇️ CORRECTION : Séparation de l'exception Mockito
-        FeignException serverErrorEx = feignWithStatus(500);
-        when(reservationClient.getReservationById(100L)).thenThrow(serverErrorEx);
-
+        when(reservationClient.getReservationById(100L)).thenThrow(feignWithStatus(500));
         when(driverRepository.findById("driver-123")).thenReturn(Optional.of(driver));
         when(deliveryRepository.save(any(Delivery.class))).thenAnswer(i -> i.getArgument(0));
 
@@ -351,7 +356,6 @@ class DeliveryServiceTest {
         when(deliveryRepository.findWithLockById(1L)).thenReturn(Optional.of(delivery));
         when(driverRepository.findById("driver-123")).thenReturn(Optional.of(driver));
         when(deliveryRepository.save(any(Delivery.class))).thenAnswer(i -> i.getArgument(0));
-
         doThrow(new RuntimeException("Feign down")).when(reservationClient).completeReservation(anyLong());
 
         assertDoesNotThrow(() -> deliveryService.updateStatus(1L, DeliveryStatus.DELIVERED, "driver-123"));

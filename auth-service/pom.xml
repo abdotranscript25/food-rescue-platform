@@ -5,7 +5,7 @@
 	<parent>
 		<groupId>org.springframework.boot</groupId>
 		<artifactId>spring-boot-starter-parent</artifactId>
-		<version>3.5.14</version>
+		<version>4.2.0</version>
 		<relativePath/>
 	</parent>
 	<groupId>com.foodrescue</groupId>
@@ -16,7 +16,7 @@
 
 	<properties>
 		<java.version>21</java.version>
-		<spring-cloud.version>2025.0.0</spring-cloud.version>
+		<spring-cloud.version>2026.0.0</spring-cloud.version>
 		<jjwt.version>0.12.6</jjwt.version>
 		<totp.version>1.7.1</totp.version>            <!-- AJOUT MFA -->
 		<zxing.version>3.5.3</zxing.version>          <!-- AJOUT MFA -->
@@ -25,8 +25,8 @@
 		<commons-fileupload.version>1.6.0</commons-fileupload.version>
 		<micrometer.version>1.15.12</micrometer.version>
 		<tomcat.version>10.1.59</tomcat.version> <!-- ⬅️ MODIFIÉ : 10.1.54 -> 10.1.59 -->
-		<spring-framework.version>6.2.19</spring-framework.version>
-		<spring-data-commons.version>3.5.12</spring-data-commons.version>
+		<spring-framework.version>7.1.0</spring-framework.version>
+		<spring-data-commons.version>4.2.0</spring-data-commons.version>
 		<!-- ⬇️ AJOUT : Propriétés manquantes pour couvrir les CVE -->
 		<jackson-bom.version>2.21.8</jackson-bom.version>
 		<bcprov.version>1.85</bcprov.version>

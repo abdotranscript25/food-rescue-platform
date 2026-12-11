@@ -5,7 +5,7 @@
     <parent>
         <groupId>org.springframework.boot</groupId>
         <artifactId>spring-boot-starter-parent</artifactId>
-        <version>3.5.14</version>
+        <version>4.2.0</version>
         <relativePath/> <!-- lookup parent from repository -->
     </parent>
     <groupId>com.foodrescue</groupId>
@@ -15,7 +15,7 @@
     <description>Delivery microservice for Food Rescue Platform</description>
     <properties>
         <java.version>21</java.version>
-        <spring-cloud.version>2025.0.0</spring-cloud.version>
+        <spring-cloud.version>2026.0.0</spring-cloud.version>
         <jjwt.version>0.12.6</jjwt.version>
 
         <!-- Propriétés de versions corrigées ciblées (CVE delivery-service) -->
@@ -23,7 +23,7 @@
         <!-- ⬇️ AJOUT : Propriétés manquantes pour couvrir les CVE de Tomcat, Jackson, etc. -->
         <jackson-bom.version>2.21.8</jackson-bom.version>
         <tomcat.version>10.1.59</tomcat.version>
-        <spring-framework.version>6.2.19</spring-framework.version>
+        <spring-framework.version>7.1.0</spring-framework.version>
         <bcprov.version>1.85</bcprov.version>
         <httpcore5.version>5.4.3</httpcore5.version>
         <micrometer.version>1.15.12</micrometer.version>
@@ -32,7 +32,7 @@
         <guava.version>33.7.2-jre</guava.version>
         <xstream.version>1.4.21</xstream.version>
         <commons-fileupload.version>1.6.0</commons-fileupload.version>
-        <spring-data-commons.version>3.5.12</spring-data-commons.version>
+        <spring-data-commons.version>4.2.0</spring-data-commons.version>
     </properties>
     <dependencies>
         <!-- Spring Boot Starters -->

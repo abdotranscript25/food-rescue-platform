@@ -30,7 +30,7 @@
 		<spring-framework.version>6.2.19</spring-framework.version>
 		<spring-data-commons.version>3.5.12</spring-data-commons.version>
 		<postgresql.version>42.7.15</postgresql.version>
-		<amqp-client.version>5.34.0</amqp-client.version>
+		<amqp-client.version>5.38.0</amqp-client.version>
 		<bcprov.version>1.85</bcprov.version>
 		<httpcore5.version>5.4.3</httpcore5.version>
 		<micrometer.version>1.15.12</micrometer.version>

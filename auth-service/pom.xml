@@ -31,6 +31,9 @@
 		<jackson-bom.version>2.21.8</jackson-bom.version>
 		<bcprov.version>1.85</bcprov.version>
 		<httpcore5.version>5.4.3</httpcore5.version>
+		<!-- ⬇️ AJOUT (rapport Trivy auth-service) : guava 14.0.1 et xstream 1.4.20 arrivent via le client Eureka -->
+		<guava.version>33.7.2-jre</guava.version>
+		<xstream.version>1.4.21</xstream.version>
 	</properties>
 
 	<dependencies>
@@ -198,6 +201,17 @@
 				<groupId>org.apache.httpcomponents.core5</groupId>
 				<artifactId>httpcore5-h2</artifactId>
 				<version>${httpcore5.version}</version>
+			</dependency>
+			<!-- ⬇️ AJOUT (rapport Trivy auth-service) : guava et xstream (dépendances transitives du client Eureka) -->
+			<dependency>
+				<groupId>com.google.guava</groupId>
+				<artifactId>guava</artifactId>
+				<version>${guava.version}</version>
+			</dependency>
+			<dependency>
+				<groupId>com.thoughtworks.xstream</groupId>
+				<artifactId>xstream</artifactId>
+				<version>${xstream.version}</version>
 			</dependency>
 		</dependencies>
 	</dependencyManagement>

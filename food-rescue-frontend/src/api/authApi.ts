@@ -35,6 +35,11 @@ export const authApi = {
     await axiosClient.post('/api/auth/logout');
   },
 
+  // ⬇️ AJOUT : renouvelle la session (nouveau cookie) tant que l'utilisateur est actif
+  refresh: async (): Promise<void> => {
+    await axiosClient.post('/api/auth/refresh');
+  },
+
   mfaValidate: async (data: MfaValidateRequest): Promise<AuthResponse> => {
     const response = await axiosClient.post<AuthResponse>('/api/auth/mfa/validate', data);
     return response.data;

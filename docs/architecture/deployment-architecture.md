@@ -34,3 +34,5 @@ flowchart TD
  B --> R
  end
 ```
+
+Actualisation du 12 décembre : product-service nécessite également un PVC local `product-uploads` monté sur `/app/uploads` sur son agent, avec affinité, sauvegarde et restauration. Les volumes de monitoring sont distincts. Topologie inchangée.

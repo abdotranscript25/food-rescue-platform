@@ -1,15 +1,16 @@
 import { useState } from 'react';
 import { toast } from 'sonner';
 import { useQueryClient } from '@tanstack/react-query';
-import { Image as ImageIcon } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { LeafSpinner } from '@/components/brand/BrandLoader';
+import ImageUploadField from '@/components/products/ImageUploadField';
 import { productApi } from '@/api/productApi';
 import type { ProductRequest } from '@/api/productApi';
 import { getErrorMessage } from '@/lib/errors';
+import { checkImageUrl, checkLabel, checkText } from '@/lib/validation';
 import { useAuthStore } from '@/store/authStore';
 
 interface ProductFormDialogProps {
@@ -37,13 +38,11 @@ export default function ProductFormDialog({ open, onOpenChange }: ProductFormDia
 
   const [form, setForm] = useState<ProductRequest>(emptyForm(merchantId));
   const [isLoading, setIsLoading] = useState(false);
-  const [previewError, setPreviewError] = useState(false);
   const [nameError, setNameError] = useState('');
 
   const close = (value: boolean) => {
     if (!value) {
       setForm(emptyForm(merchantId));
-      setPreviewError(false);
       setNameError('');
     }
     onOpenChange(value);
@@ -55,10 +54,17 @@ export default function ProductFormDialog({ open, onOpenChange }: ProductFormDia
       toast.error("Identifiant du marchand introuvable dans la session.");
       return;
     }
-    if (form.name.trim().length < 2) {
-      setNameError('Nom requis (min. 2 caractères)');
+    const problem =
+      checkLabel('Nom du produit', form.name, 100, true) ??
+      checkLabel('Catégorie', form.category, 50, false) ??
+      checkText('Description', form.description, 1000, false) ??
+      checkLabel('Allergènes', form.allergens, 200, false) ??
+      checkImageUrl(form.imageUrl);
+    if (problem) {
+      setNameError(problem);
       return;
     }
+    setNameError('');
 
     setIsLoading(true);
     try {
@@ -88,7 +94,7 @@ export default function ProductFormDialog({ open, onOpenChange }: ProductFormDia
                 Nom du produit <span className="text-destructive">*</span>
               </Label>
               <Input id="pf-name" className="h-11 rounded-xl" placeholder="Ex : Pizza Margherita" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
-              {nameError && <p className="text-xs text-destructive">{nameError}</p>}
+              {nameError && <p role="alert" className="text-xs text-destructive">{nameError}</p>}
             </div>
             <div className="space-y-2">
               <Label htmlFor="pf-category">Catégorie</Label>
@@ -109,26 +115,8 @@ export default function ProductFormDialog({ open, onOpenChange }: ProductFormDia
           </div>
 
           <div className="space-y-2">
-            <Label htmlFor="pf-image">URL de l'image</Label>
-            <div className="relative">
-              <ImageIcon className="absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-              <Input
-                id="pf-image"
-                className="h-11 rounded-xl pl-10"
-                placeholder="https://images.unsplash.com/photo-…"
-                value={form.imageUrl ?? ''}
-                onChange={(e) => {
-                  setForm({ ...form, imageUrl: e.target.value });
-                  setPreviewError(false);
-                }}
-              />
-            </div>
-            {form.imageUrl && !previewError && (
-              <img src={form.imageUrl} alt="Aperçu" className="mt-2 h-44 w-full rounded-2xl object-cover" onError={() => setPreviewError(true)} />
-            )}
-            {form.imageUrl && previewError && (
-              <p className="rounded-xl bg-destructive/10 p-3 text-sm text-destructive">Impossible de charger l'image. Vérifiez l'URL.</p>
-            )}
+            <Label>Image du produit</Label>
+            <ImageUploadField value={form.imageUrl ?? ''} onChange={(url) => setForm({ ...form, imageUrl: url })} />
           </div>
 
           <div className="grid gap-4 sm:grid-cols-2">

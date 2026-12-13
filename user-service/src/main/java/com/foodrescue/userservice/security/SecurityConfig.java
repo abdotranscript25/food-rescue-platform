@@ -47,7 +47,7 @@ public class SecurityConfig {
                         // 4. Suppression
                         .requestMatchers(HttpMethod.DELETE, "/api/users/**", "/api/users/profiles/**").hasAnyAuthority("ROLE_ADMIN", "ADMIN")
 
-                        // ⬇️ AJOUT POUR PROMETHEUS ⬇️
+                        // 5. Actuator
                         .requestMatchers("/actuator/**").permitAll()
 
                         // 6. Tout le reste

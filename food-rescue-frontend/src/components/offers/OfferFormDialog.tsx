@@ -42,6 +42,7 @@ export default function OfferFormDialog({ open, onOpenChange, offerToEdit }: Off
   const [submitted, setSubmitted] = useState(false);
 
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- le formulaire est réinitialisé à chaque ouverture
     setSubmitted(false);
     if (offerToEdit) {
       setProductId(offerToEdit.productId ? String(offerToEdit.productId) : '');
@@ -96,6 +97,7 @@ export default function OfferFormDialog({ open, onOpenChange, offerToEdit }: Off
     else if (discountedPrice >= originalPrice) e.discounted = 'Le prix soldé doit être inférieur au prix original.';
     if (!(quantity >= 1)) e.quantity = 'Au moins 1 unité.';
     if (!expiresAt) e.expires = "Date d'expiration requise.";
+    // eslint-disable-next-line react-hooks/purity -- la date courante sert à refuser une expiration dans le passé
     else if (!isEditing && new Date(expiresAt).getTime() <= Date.now()) e.expires = 'La date doit être dans le futur.';
     return e;
   }, [productId, originalPrice, discountedPrice, quantity, expiresAt, isEditing]);

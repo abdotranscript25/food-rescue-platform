@@ -6,80 +6,90 @@ spring:
     name: api-gateway
   cloud:
     gateway:
-      server:
-        webflux:
-          globalcors:
-            cors-configurations:
-              '[/**]':
-                allowedOrigins:
-                  - "http://localhost:5173"   # Vite
-                  - "http://localhost:3000"   # fallback
-                allowedMethods: "*"
-                allowedHeaders: "*"
-                allowCredentials: true
-                maxAge: 3600
+      # ⬇️ AJOUT : délais maximum vers les microservices (évite qu'une requête reste bloquée indéfiniment)
+      httpclient:
+        connect-timeout: 3000
+        response-timeout: 30s
+      globalcors:
+        cors-configurations:
+          '[/**]':
+            # ⬇️ MODIFIÉ : origines autorisées lues dans la configuration (voir app.cors.allowed-origins plus bas)
+            allowedOrigins: ${app.cors.allowed-origins}
+            allowedMethods: "*"
+            allowedHeaders: "*"
+            allowCredentials: true
+            maxAge: 3600
 
-          routes:
-            - id: auth-service-route
-              uri: lb://auth-service
-              predicates:
-                - Path=/api/auth/**
+      routes:
+        - id: auth-service-route
+          uri: lb://auth-service
+          predicates:
+            - Path=/api/auth/**
 
-            # 1. Bloquer l'accès externe à la gestion interne du stock
-            - id: offer-service-stock-block
-              uri: http://localhost:8080
-              predicates:
-                - Path=/api/offers/*/decrement, /api/offers/*/increment
-              filters:
-                - SetStatus=403
+        # 1. Bloquer l'accès externe à la gestion interne du stock
+        - id: offer-service-stock-block
+          uri: http://localhost:8080
+          predicates:
+            - Path=/api/offers/*/decrement, /api/offers/*/increment
+          filters:
+            - SetStatus=403
 
-            # 2. Route normale offer-service pour les offres et les avis
-            - id: offer-service-route
-              uri: lb://offer-service
-              predicates:
-                - Path=/api/offers/**, /api/reviews/**
+        # 2. Route normale offer-service pour les offres et les avis
+        - id: offer-service-route
+          uri: lb://offer-service
+          predicates:
+            - Path=/api/offers/**, /api/reviews/**
 
-            - id: reservation-service-route
-              uri: lb://reservation-service
-              predicates:
-                - Path=/api/reservations/**
+        - id: reservation-service-route
+          uri: lb://reservation-service
+          predicates:
+            - Path=/api/reservations/**
 
-            # AJOUT DU NOUVEAU SERVICE DE PAIEMENT
-            - id: payment-service-route
-              uri: lb://payment-service
-              predicates:
-                - Path=/api/payments/**
+        # AJOUT DU NOUVEAU SERVICE DE PAIEMENT
+        - id: payment-service-route
+          uri: lb://payment-service
+          predicates:
+            - Path=/api/payments/**
 
-            # AJOUT : Route pour le service de livraison
-            - id: delivery-service-route
-              uri: lb://delivery-service
-              predicates:
-                - Path=/api/deliveries/**
+        # AJOUT : Route pour le service de livraison
+        - id: delivery-service-route
+          uri: lb://delivery-service
+          predicates:
+            - Path=/api/deliveries/**
 
-            - id: user-service
-              uri: lb://USER-SERVICE
-              predicates:
-                - Path=/api/users/**
+        - id: user-service
+          uri: lb://USER-SERVICE
+          predicates:
+            - Path=/api/users/**
 
-            - id: partner-service
-              uri: lb://PARTNER-SERVICE
-              predicates:
-                - Path=/api/partners/**
+        - id: partner-service
+          uri: lb://PARTNER-SERVICE
+          predicates:
+            - Path=/api/partners/**
 
-            - id: product-service
-              uri: lb://PRODUCT-SERVICE
-              predicates:
-                - Path=/api/products/**
+        - id: product-service
+          uri: lb://PRODUCT-SERVICE
+          predicates:
+            - Path=/api/products/**
 
-          discovery:
-            locator:
-              enabled: true
-              lower-case-service-id: true
+      discovery:
+        locator:
+          enabled: true
+          lower-case-service-id: true
 
 eureka:
   client:
     service-url:
       defaultZone: http://localhost:8761/eureka/
+
+# ⬇️ AJOUT : réglages propres à l'application (surchargeables par variables d'environnement)
+app:
+  cors:
+    # Liste séparée par des virgules. En production : CORS_ALLOWED_ORIGINS=https://votre-site.example
+    allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:5173,http://localhost:3000}
+  rate-limit:
+    auth-per-minute: ${RATE_LIMIT_AUTH_PER_MINUTE:30}                # requêtes de connexion/inscription par minute et par IP
+    trust-forwarded-for: ${RATE_LIMIT_TRUST_FORWARDED_FOR:false}     # true seulement derrière un reverse proxy de confiance
 
 # ⬇️ AJOUT POUR PROMETHEUS ⬇️
 management:

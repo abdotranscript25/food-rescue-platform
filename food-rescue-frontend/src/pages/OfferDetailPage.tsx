@@ -115,7 +115,7 @@ export default function OfferDetailPage() {
         }
       } catch (payErr: unknown) {
         setIsProcessingPayment(false);
-        throw new Error(getErrorMessage(payErr, 'Erreur de paiement'));
+        throw new Error(getErrorMessage(payErr, 'Erreur de paiement'), { cause: payErr });
       }
 
       return reservation;

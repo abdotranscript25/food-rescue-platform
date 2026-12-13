@@ -2,7 +2,7 @@
 
 Date des relevés : 9 décembre 2026, 01:44:01–01:45:06 UTC. Commit audité : `d1b5e4c067ab48d6bf37abe7f48cf960dd9e8b33`.
 
-**Périmètre historique uniquement.** Le dépôt officiel au commit `1456f3a49176570a38b1b769666e9fdcfce1a82b` contient désormais 18 composants (10 Java, 7 PostgreSQL, RabbitMQ), avec Payment et Delivery. Les 84 relevés ci-dessous sont inchangés ; aucun nouveau test exécuté sur cette version. Les anciennes valeurs ne doivent pas être présentées comme des mesures du main officiel.
+**Périmètre historique uniquement.** Le dépôt officiel au commit `afae56f9f41fcff7cc737f20ce08227e55330b2a` contient désormais 18 composants (10 Java, 7 PostgreSQL, RabbitMQ), avec Payment et Delivery. Les 84 relevés ci-dessous sont inchangés ; aucun nouveau test exécuté sur cette version. Les anciennes valeurs ne doivent pas être présentées comme des mesures du main officiel.
 
 ## Méthode et environnement
 

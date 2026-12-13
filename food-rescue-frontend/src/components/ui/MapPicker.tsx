@@ -9,7 +9,8 @@ import { LocateFixed, Loader2, Search } from 'lucide-react';
 import icon from 'leaflet/dist/images/marker-icon.png';
 import iconShadow from 'leaflet/dist/images/marker-shadow.png';
 
-let DefaultIcon = L.icon({
+// ⬇️ CORRIGÉ : const au lieu de let
+const DefaultIcon = L.icon({
     iconUrl: icon,
     shadowUrl: iconShadow,
     iconSize: [25, 41],
@@ -187,7 +188,11 @@ function LocationMarker({ onLocationSelect, initialPosition, onAccuracyChange, o
   // ⬇️ AJOUT : Précision (en mètres) de la dernière position GPS, null si position manuelle
   const [accuracy, setAccuracy] = useState<number | null>(null);
   const positionRef = useRef<L.LatLng | null>(position);
-  positionRef.current = position;
+
+  // ⬇️ CORRIGÉ : Déplacé dans un useEffect pour satisfaire React (pas de mutation de ref pendant le rendu)
+  useEffect(() => {
+    positionRef.current = position;
+  }, [position]);
   // ----------------------------------
 
   const map = useMapEvents({

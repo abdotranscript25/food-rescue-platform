@@ -27,7 +27,7 @@ export default function Sidebar() {
             <NavLink
               key={item.to}
               to={item.to}
-              className={({ isActive }) =>
+              className={({ isActive }: { isActive: boolean }) => // ⬅️ TYPAGE AJOUTÉ ICI
                 cn(
                   'group relative flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition-colors',
                   isActive
@@ -36,7 +36,7 @@ export default function Sidebar() {
                 )
               }
             >
-              {({ isActive }) => (
+              {({ isActive }: { isActive: boolean }) => ( // ⬅️ TYPAGE AJOUTÉ ICI
                 <>
                   <span
                     className={cn(

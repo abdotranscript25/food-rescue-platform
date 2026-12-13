@@ -362,4 +362,81 @@ class AuthControllerTest {
                         .content("{\"code\":\"123456\"}"))
                 .andExpect(status().is4xxClientError());
     }
+
+    // ==========================================
+    // 🆕 SESSION GLISSANTE : /api/auth/refresh
+    // ==========================================
+
+    @Test
+    @DisplayName("POST /api/auth/refresh : renouvelle le cookie de session (204)")
+    @WithMockUser(username = "alice@test.com")
+    void refresh_shouldRenewCookie() throws Exception {
+        when(authService.refresh(anyString(), any())).thenReturn(AuthResponse.builder().email("alice@test.com").token("nouveau.jwt").build());
+
+        mockMvc.perform(post("/api/auth/refresh")
+                        .header("Authorization", "Bearer ancien.jwt"))
+                .andExpect(status().isNoContent())
+                .andExpect(cookie().value("jwt", "nouveau.jwt"))
+                .andExpect(cookie().httpOnly("jwt", true))
+                .andExpect(cookie().maxAge("jwt", 86400));
+    }
+
+    @Test
+    @DisplayName("POST /api/auth/refresh : sans en-tête Authorization, le service reçoit un jeton nul")
+    @WithMockUser(username = "alice@test.com")
+    void refresh_shouldPassNullTokenWithoutHeader() throws Exception {
+        when(authService.refresh(anyString(), any()))
+                .thenThrow(new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Session invalide."));
+
+        mockMvc.perform(post("/api/auth/refresh"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.message").value("Session invalide."));
+    }
+
+    @Test
+    @DisplayName("POST /api/auth/refresh : session trop ancienne → 401 avec message")
+    @WithMockUser(username = "alice@test.com")
+    void refresh_shouldReturn401WhenSessionTooOld() throws Exception {
+        when(authService.refresh(anyString(), any()))
+                .thenThrow(new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Votre session a expiré. Veuillez vous reconnecter."));
+
+        mockMvc.perform(post("/api/auth/refresh")
+                        .header("Authorization", "Bearer ancien.jwt"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.message").value("Votre session a expiré. Veuillez vous reconnecter."));
+    }
+
+    @Test
+    @DisplayName("POST /api/auth/refresh : refusé sans authentification")
+    void refresh_shouldRequireAuthentication() throws Exception {
+        mockMvc.perform(post("/api/auth/refresh"))
+                .andExpect(status().is4xxClientError());
+    }
+
+    // ==========================================
+    // 🆕 SAISIES INVALIDES → 400 avec message
+    // ==========================================
+
+    @Test
+    @DisplayName("POST /api/auth/register : JSON mal formé → 400 avec message")
+    void register_shouldReturn400OnMalformedJson() throws Exception {
+        mockMvc.perform(post("/api/auth/register")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{ceci n'est pas du json"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value("Requête invalide : le format des données envoyées est incorrect."));
+    }
+
+    @Test
+    @DisplayName("PUT /api/auth/update-profile : un prénom contenant du HTML est refusé (400)")
+    @WithMockUser(username = "alice@test.com")
+    void updateProfile_shouldRejectInjection() throws Exception {
+        when(userRepository.findByEmail("alice@test.com")).thenReturn(Optional.of(mockUser));
+
+        mockMvc.perform(put("/api/auth/update-profile")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"firstName\":\"<script>alert(1)</script>\",\"lastName\":\"Nom\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.containsString("Prénom")));
+    }
 }

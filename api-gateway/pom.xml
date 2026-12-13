@@ -31,6 +31,9 @@
 		<!-- ⬇️ AJOUT : Propriétés manquantes pour couvrir les CVE -->
 		<tomcat.version>10.1.59</tomcat.version>
 		<spring-framework.version>6.2.19</spring-framework.version>
+		<!-- ⬇️ AJOUT (rapport Trivy api-gateway) : micrometer-core 1.15.11 (2 CVE HIGH) et spring-cloud-gateway-server 4.3.0 (CVE-2025-41253) -->
+		<micrometer.version>1.15.12</micrometer.version>
+		<spring-cloud-gateway.version>4.3.2</spring-cloud-gateway.version>
 	</properties>
 
 	<dependencies>
@@ -133,6 +136,18 @@
 				<version>${spring-framework.version}</version>
 				<type>pom</type>
 				<scope>import</scope>
+			</dependency>
+			<!-- ⬇️ AJOUT (rapport Trivy api-gateway) : micrometer et Spring Cloud Gateway corrigés.
+                 Une déclaration explicite l'emporte sur celle du BOM Spring Cloud importé ci-dessus. -->
+			<dependency>
+				<groupId>io.micrometer</groupId>
+				<artifactId>micrometer-core</artifactId>
+				<version>${micrometer.version}</version>
+			</dependency>
+			<dependency>
+				<groupId>org.springframework.cloud</groupId>
+				<artifactId>spring-cloud-gateway-server</artifactId>
+				<version>${spring-cloud-gateway.version}</version>
 			</dependency>
 		</dependencies>
 	</dependencyManagement>

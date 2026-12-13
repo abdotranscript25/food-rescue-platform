@@ -31,8 +31,10 @@ export const deliveryApi = {
     try {
       const response = await axiosClient.get(`/api/deliveries/reservation/${reservationId}`);
       return response.data;
-    } catch (error: any) {
-      if (error.response?.status === 404) return null; // Pas encore de livraison
+    } catch (error: unknown) { // ⬅️ CORRIGÉ : any -> unknown
+      // On cast error pour vérifier si c'est une AxiosError (qui contient response)
+      const err = error as { response?: { status?: number } };
+      if (err.response?.status === 404) return null; // Pas encore de livraison
       throw error;
     }
   },

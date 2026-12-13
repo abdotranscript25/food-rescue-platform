@@ -7,8 +7,6 @@ import com.foodrescue.offerservice.entity.Offer;
 import com.foodrescue.offerservice.entity.OfferStatus;
 import com.foodrescue.offerservice.repository.OfferRepository;
 import com.foodrescue.offerservice.security.JwtService;
-import com.foodrescue.offerservice.exception.GlobalExceptionHandler;
-import org.springframework.context.annotation.Import;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -33,7 +31,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 @SpringBootTest
 @AutoConfigureMockMvc
-@Import(GlobalExceptionHandler.class)
 @ActiveProfiles("test")
 class OfferControllerTest {
 
@@ -723,5 +720,118 @@ class OfferControllerTest {
         mockMvc.perform(delete("/api/offers/9999")
                         .header("Authorization", BEARER))
                 .andExpect(status().isNotFound());
+    }
+
+    // ==========================================
+    // 🆕 SAISIES : contrôle côté serveur
+    // ==========================================
+
+    @Test
+    @WithMockUser(username = "martin@test.com", roles = "MERCHANT")
+    @DisplayName("POST /api/offers : titre ou description contenant du HTML → 400")
+    void createOffer_shouldRejectHtml() throws Exception {
+        callerIs("m1");
+        Offer badTitle = newOfferBody("m1");
+        badTitle.setTitle("<script>alert(1)</script>");
+        Offer badDescription = newOfferBody("m1");
+        badDescription.setDescription("<img src=x onerror=alert(1)>");
+
+        for (Offer body : new Offer[]{badTitle, badDescription}) {
+            mockMvc.perform(post("/api/offers")
+                            .header("Authorization", BEARER)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(objectMapper.writeValueAsString(body)))
+                    .andExpect(status().isBadRequest());
+        }
+        assertEquals(0, offerRepository.count());
+    }
+
+    @Test
+    @WithMockUser(username = "martin@test.com", roles = "MERCHANT")
+    @DisplayName("POST /api/offers : le prix remisé doit être inférieur au prix original (400)")
+    void createOffer_shouldRejectDiscountedPriceNotLower() throws Exception {
+        callerIs("m1");
+        Offer body = newOfferBody("m1");
+        body.setDiscountedPrice(new BigDecimal("10.00")); // = prix original
+
+        mockMvc.perform(post("/api/offers")
+                        .header("Authorization", BEARER)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(body)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value("Le prix remisé doit être inférieur au prix original."));
+    }
+
+    @Test
+    @WithMockUser(username = "martin@test.com", roles = "MERCHANT")
+    @DisplayName("POST /api/offers : prix négatif, quantité excessive ou date passée → 400")
+    void createOffer_shouldRejectAbsurdValues() throws Exception {
+        callerIs("m1");
+        Offer negativePrice = newOfferBody("m1");
+        negativePrice.setOriginalPrice(new BigDecimal("-5.00"));
+        Offer hugeQuantity = newOfferBody("m1");
+        hugeQuantity.setQuantity(1_000_000);
+        Offer pastDate = newOfferBody("m1");
+        pastDate.setExpiresAt(LocalDateTime.now().minusDays(1));
+
+        for (Offer body : new Offer[]{negativePrice, hugeQuantity, pastDate}) {
+            mockMvc.perform(post("/api/offers")
+                            .header("Authorization", BEARER)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(objectMapper.writeValueAsString(body)))
+                    .andExpect(status().isBadRequest());
+        }
+    }
+
+    @Test
+    @WithMockUser(username = "martin@test.com", roles = "MERCHANT")
+    @DisplayName("PUT /api/offers/{id} : une modification qui rendrait le prix remisé supérieur au prix original est refusée")
+    void updateOffer_shouldRejectInconsistentPrices() throws Exception {
+        Offer offer = createTestOffer(5, "m1"); // 15.00 / 5.00
+        callerIs("m1");
+
+        mockMvc.perform(put("/api/offers/" + offer.getId())
+                        .header("Authorization", BEARER)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Offer.builder().discountedPrice(new BigDecimal("20.00")).build())))
+                .andExpect(status().isBadRequest());
+
+        assertEquals(0, new BigDecimal("5.00").compareTo(offerRepository.findById(offer.getId()).orElseThrow().getDiscountedPrice()));
+    }
+
+    @Test
+    @WithMockUser(username = "martin@test.com", roles = "MERCHANT")
+    @DisplayName("PUT /api/offers/{id} : titre avec HTML → 400, l'offre n'est pas modifiée")
+    void updateOffer_shouldRejectHtmlTitle() throws Exception {
+        Offer offer = createTestOffer(5, "m1");
+        callerIs("m1");
+
+        mockMvc.perform(put("/api/offers/" + offer.getId())
+                        .header("Authorization", BEARER)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Offer.builder().title("<b>X</b>").build())))
+                .andExpect(status().isBadRequest());
+
+        assertEquals("Panier surprise", offerRepository.findById(offer.getId()).orElseThrow().getTitle());
+    }
+
+    @Test
+    @DisplayName("GET /api/offers/abc : identifiant non numérique → 400 avec message")
+    void getOfferById_shouldRejectNonNumericId() throws Exception {
+        mockMvc.perform(get("/api/offers/abc"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value("Paramètre « id » invalide."));
+    }
+
+    @Test
+    @WithMockUser(username = "martin@test.com", roles = "MERCHANT")
+    @DisplayName("POST /api/offers : JSON mal formé → 400 avec message")
+    void createOffer_shouldRejectMalformedJson() throws Exception {
+        mockMvc.perform(post("/api/offers")
+                        .header("Authorization", BEARER)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{pas du json"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value("Requête invalide : le format des données envoyées est incorrect."));
     }
 }

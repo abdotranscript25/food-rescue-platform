@@ -1,38 +1,32 @@
-# ==========================================
-# ÉTAPE 1 : Construction (Build)
-# ==========================================
-# On utilise une image Maven avec Java 21 pour compiler le code
-FROM maven:3.9-eclipse-temurin-21 AS build
+# syntax=docker/dockerfile:1.7
 
-# On définit le dossier de travail dans le conteneur
+# ---------- Étape 1 : compilation ----------
+FROM maven:3.9.9-eclipse-temurin-21 AS build
 WORKDIR /app
-
-# On copie le fichier pom.xml et on télécharge les dépendances
 COPY pom.xml .
-RUN mvn dependency:go-offline
-
-# On copie tout le code source
+# Le cache Maven est conservé entre deux constructions (BuildKit) : les dépendances ne sont pas retéléchargées
+RUN --mount=type=cache,target=/root/.m2 mvn -B -q dependency:go-offline
 COPY src ./src
+RUN --mount=type=cache,target=/root/.m2 mvn -B -q clean package -DskipTests
 
-# On compile et on package l'application (sans les tests pour aller plus vite)
-RUN mvn clean package -DskipTests
-
-# ==========================================
-# ÉTAPE 2 : Exécution (Runtime)
-# ==========================================
-# On utilise une image Java légère (JRE) pour exécuter l'application
+# ---------- Étape 2 : image d'exécution (légère, sans Maven ni JDK) ----------
 FROM eclipse-temurin:21-jre-jammy
-# ⬇️ AJOUT : Met à jour l'OS de base pour corriger les CVE système (Ubuntu)
-RUN apt-get update && apt-get upgrade -y && rm -rf /var/lib/apt/lists/*
 
-# On définit le dossier de travail
+# Mise à jour des paquets système pour corriger les CVE OS (dont CVE-2026-136270 sur glibc/locales)
+RUN apt-get update \
+ && apt-get upgrade -y --no-install-recommends \
+ && rm -rf /var/lib/apt/lists/*
+
+# Le service ne tourne PAS en administrateur : un attaquant qui prendrait la main sur l'application n'aurait que les droits de « app »
+RUN groupadd --system --gid 10001 app \
+ && useradd --system --uid 10001 --gid app --no-create-home --shell /usr/sbin/nologin app
+
 WORKDIR /app
+COPY --from=build --chown=app:app /app/target/*.jar app.jar
 
-# On copie le fichier .jar généré à l'étape 1 dans l'étape 2
-COPY --from=build /app/target/*.jar app.jar
-
-# On expose le port utilisé par Eureka
+USER app
 EXPOSE 8761
 
-# La commande à exécuter au démarrage du conteneur
-ENTRYPOINT ["java", "-jar", "app.jar"]
+# Mémoire : la JVM s'adapte à la limite du conteneur ; arrêt net en cas de manque de mémoire (le conteneur redémarre proprement)
+ENV JAVA_OPTS="-XX:MaxRAMPercentage=75 -XX:+ExitOnOutOfMemoryError"
+ENTRYPOINT ["sh", "-c", "exec java $JAVA_OPTS -jar app.jar"]

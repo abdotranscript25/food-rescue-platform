@@ -16,20 +16,21 @@ import PasswordStrength from '@/components/common/PasswordStrength';
 import { authApi } from '@/api/authApi';
 import { useAuthStore } from '@/store/authStore';
 import { getErrorMessage } from '@/lib/errors';
+import { LABEL_RE, NAME_RE, PHONE_RE } from '@/lib/validation';
 import { cn } from '@/lib/utils';
 import type { Role } from '@/types/auth';
 
 const registerSchema = z
   .object({
-    firstName: z.string().min(2, 'Prénom requis'),
-    lastName: z.string().min(2, 'Nom requis'),
-    email: z.string().email('Email invalide'),
-    password: z.string().min(6, 'Minimum 6 caractères'),
+    firstName: z.string().trim().min(2, 'Prénom requis').regex(NAME_RE, 'Lettres, espaces, apostrophes et tirets uniquement'),
+    lastName: z.string().trim().min(2, 'Nom requis').regex(NAME_RE, 'Lettres, espaces, apostrophes et tirets uniquement'),
+    email: z.string().trim().max(254, 'Email trop long').email('Email invalide'),
+    password: z.string().min(6, 'Minimum 6 caractères').max(72, 'Maximum 72 caractères'),
     confirmPassword: z.string(),
-    phone: z.string().optional(),
+    phone: z.string().trim().regex(PHONE_RE, 'Numéro de téléphone invalide').optional().or(z.literal('')),
     role: z.enum(['CONSUMER', 'MERCHANT', 'DRIVER']), // ⬅️ AJOUT DRIVER
-    address: z.string().optional(),
-    city: z.string().optional(),
+    address: z.string().trim().max(200, '200 caractères maximum').regex(LABEL_RE, 'Caractères non autorisés').optional().or(z.literal('')),
+    city: z.string().trim().max(100, '100 caractères maximum').regex(LABEL_RE, 'Caractères non autorisés').optional().or(z.literal('')),
     vehicleType: z.string().optional(), // ⬅️ AJOUT
   })
   .refine((data) => data.password === data.confirmPassword, {
@@ -214,6 +215,7 @@ export default function RegisterPage() {
               <Phone className="absolute left-4 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
               <Input id="phone" placeholder="+212 6XX XXX XXX" className="h-12 rounded-xl bg-card pl-11" {...register('phone')} />
             </div>
+            {errors.phone && <p className="text-xs text-destructive">{errors.phone.message}</p>}
           </div>
         </div>
 
@@ -244,10 +246,12 @@ export default function RegisterPage() {
               <MapPin className="absolute left-4 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
               <Input id="address" placeholder="Rue…" className="h-12 rounded-xl bg-card pl-11" {...register('address')} />
             </div>
+            {errors.address && <p className="text-xs text-destructive">{errors.address.message}</p>}
           </div>
           <div className="space-y-2">
             <Label htmlFor="city">Ville (optionnel)</Label>
             <Input id="city" placeholder="Casablanca" className="h-12 rounded-xl bg-card" {...register('city')} />
+            {errors.city && <p className="text-xs text-destructive">{errors.city.message}</p>}
           </div>
         </div>
 

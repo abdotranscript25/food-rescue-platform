@@ -4,6 +4,7 @@ import com.foodrescue.userservice.config.RabbitMQConfig; // ⬅️ AJOUT
 import com.foodrescue.userservice.dto.UserProfileDto;
 import com.foodrescue.userservice.entity.UserProfile;
 import com.foodrescue.userservice.repository.UserProfileRepository;
+import com.foodrescue.userservice.util.InputRules; // ⬅️ AJOUT
 import lombok.RequiredArgsConstructor;
 import org.springframework.amqp.rabbit.core.RabbitTemplate; // ⬅️ AJOUT
 import org.springframework.http.HttpStatus; // ⬅️ AJOUT
@@ -80,6 +81,7 @@ public class UserProfileController {
 
     @PostMapping
     public ResponseEntity<UserProfileDto> createProfile(@RequestBody UserProfileDto profileDto) {
+        validateInput(profileDto); // ⬅️ AJOUT : saisies contrôlées
         UserProfile existing = null;
 
         if (profileDto.getId() != null) {
@@ -109,6 +111,7 @@ public class UserProfileController {
             @RequestBody UserProfileDto updatedData,
             Authentication authentication // ⬅️ AJOUT
     ) {
+        validateInput(updatedData); // ⬅️ AJOUT : saisies contrôlées
         return userProfileRepository.findById(id)
                 .map(existingProfile -> {
                     // ⬇️ AJOUT : on ne modifie que son propre profil (sauf administration / services internes)
@@ -132,6 +135,7 @@ public class UserProfileController {
             Authentication authentication,
             @RequestBody UserProfileDto updatedData
     ) {
+        validateInput(updatedData); // ⬅️ AJOUT : saisies contrôlées
         String currentEmail = authentication.getName();
 
         UserProfile profile = userProfileRepository.findByEmail(currentEmail)
@@ -197,6 +201,25 @@ public class UserProfileController {
                 System.err.println("❌ Erreur de synchronisation RabbitMQ (Driver) : " + e.getMessage());
             }
         }
+    }
+
+    // ⬇️ AJOUT : contrôle et nettoyage des saisies (noms, e-mail, téléphone, adresse, GPS, rôle, véhicule).
+    // Les champs absents (null) sont laissés tels quels : une mise à jour partielle reste possible.
+    private static final java.util.Set<String> ROLES = java.util.Set.of("CONSUMER", "MERCHANT", "DRIVER", "ADMIN");
+    private static final java.util.Set<String> VEHICLES = java.util.Set.of("MOTO", "VELO", "VOITURE");
+
+    private void validateInput(UserProfileDto dto) {
+        dto.setId(InputRules.identifier("Identifiant", dto.getId(), false));
+        dto.setFirstName(InputRules.name("Prénom", dto.getFirstName(), false));
+        dto.setLastName(InputRules.name("Nom", dto.getLastName(), false));
+        dto.setEmail(InputRules.email("E-mail", dto.getEmail(), false));
+        dto.setPhone(InputRules.phone("Téléphone", dto.getPhone(), false));
+        dto.setAddress(InputRules.label("Adresse", dto.getAddress(), 200, false));
+        dto.setCity(InputRules.label("Ville", dto.getCity(), 100, false));
+        dto.setLatitude(InputRules.latitude("Latitude", dto.getLatitude()));
+        dto.setLongitude(InputRules.longitude("Longitude", dto.getLongitude()));
+        dto.setVehicleType(InputRules.oneOf("Type de véhicule", dto.getVehicleType(), VEHICLES, false));
+        dto.setRole(InputRules.oneOf("Rôle", dto.getRole(), ROLES, false));
     }
 
     // ==========================================

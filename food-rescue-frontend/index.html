@@ -7,12 +7,22 @@
   <meta name="theme-color" content="#14532d" />
   <meta name="description" content="Food Rescue : sauvez des paniers anti-gaspillage près de chez vous." />
   <title>Food Rescue — Sauvons les surplus alimentaires</title>
+  <script>
+    /* Applique le thème mémorisé AVANT le premier affichage (évite le flash blanc). Le reste est géré par ThemeProvider. */
+    (function () {
+      try {
+        var t = localStorage.getItem('theme') || 'light';
+        var dark = t === 'dark' || (t === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches);
+        if (dark) document.documentElement.classList.add('dark');
+      } catch (e) {}
+    })();
+  </script>
   <style>
     /* Écran de démarrage affiché avant le chargement de React (même animation que <BrandLoader />) */
     html { background: #f4faf6; }
-    @media (prefers-color-scheme: dark) { html { background: #0d1a14; } }
+    html.dark { background: #0d1a14; }
     .boot { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; font-family: system-ui, sans-serif; color: #0f2a1d; }
-    @media (prefers-color-scheme: dark) { .boot { color: #eaf6ee; } }
+    html.dark .boot { color: #eaf6ee; }
     .boot-glow { position: absolute; width: 220px; height: 220px; border-radius: 50%; background: radial-gradient(circle, rgba(34,197,94,.35), transparent 70%); animation: boot-glow 2.6s ease-in-out infinite; }
     .boot-mark { position: relative; width: 64px; height: 64px; border-radius: 18px; border: 2px solid rgba(22,163,74,.7); display: grid; place-items: center; background: rgba(255,255,255,.55); }
     .boot-mark svg { width: 34px; height: 34px; stroke: #16a34a; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 1; stroke-dashoffset: 1; animation: boot-draw 1.6s ease-in-out infinite alternate; }

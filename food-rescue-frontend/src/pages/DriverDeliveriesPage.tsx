@@ -83,6 +83,12 @@ function DeliveryCard({ delivery, mode, index, loading, onOpen, onAccept, onStat
           </li>
         </ol>
 
+        {mode === 'AVAILABLE' && (
+          <p className="rounded-xl bg-muted px-3 py-2 text-xs text-muted-foreground">
+            Zone approximative : l'adresse exacte du client est communiquée après l'acceptation de la course.
+          </p>
+        )}
+
         <button type="button" onClick={() => onOpen(delivery)} className="group relative overflow-hidden rounded-2xl text-left" aria-label="Agrandir l'itinéraire">
           <RouteMap delivery={delivery} className="h-32" />
           <span className="absolute inset-x-0 bottom-0 flex items-center justify-center gap-1.5 bg-gradient-to-t from-black/55 to-transparent py-2 text-xs font-semibold text-white opacity-0 transition-opacity group-hover:opacity-100">

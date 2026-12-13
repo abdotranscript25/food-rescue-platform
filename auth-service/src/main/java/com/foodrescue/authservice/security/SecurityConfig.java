@@ -39,10 +39,7 @@ public class SecurityConfig {
                         .requestMatchers("/api/auth/register", "/api/auth/login", "/api/auth/logout").permitAll()
                         .requestMatchers("/error").permitAll()            // ⬅️ AJOUTER
                         .requestMatchers("/api/auth/mfa/validate").permitAll()  // AJOUT MFA
-
-                        // ⬇️ AJOUT POUR PROMETHEUS ⬇️
                         .requestMatchers("/actuator/**").permitAll()
-
                         // Toutes les autres routes nécessitent un token valide
                         .anyRequest().authenticated()
                 )

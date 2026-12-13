@@ -1,0 +1,19 @@
+# =====================================================================================================
+# Vulnérabilités ACCEPTÉES (non exploitables dans cette application) : Trivy les ignore, le temps de migrer.
+# À la racine du dépôt. Chaque ligne = un identifiant CVE ; « exp: » = date après laquelle l'exception expire
+# et la vulnérabilité réapparaît dans les rapports (obligation de la réexaminer).
+# =====================================================================================================
+
+# --- Spring Framework 6.2.x : correctif publié uniquement dans Spring Framework 7.0.9 (Spring Boot 4) ---
+# Spring Boot 3.5 / Spring Framework 6.2 ne reçoivent plus de correctifs open source (la 6.2.20 est réservée au
+# support commercial). Les trois failles ne s'appliquent pas à Food Rescue :
+#   CVE-2026-47884 (spring-webmvc) : exige des vues XSLT (XsltView) avec un chemin de vue pilotable par l'utilisateur.
+#                                    L'application n'est qu'une API REST (JSON) : aucune vue XSLT.
+#   CVE-2026-47890 (spring-webmvc / spring-webflux) : concerne le rendu de vues dans des flux SSE (Server-Sent Events).
+#                                    Aucun SSE ni rendu de vue dans l'application.
+#   CVE-2026-47892 (spring-webflux) : contournement de prédicat d'en-tête dans les « functional endpoints » WebFlux.
+#                                    La passerelle utilise le routage Spring Cloud Gateway, pas des RouterFunction.
+# Solution définitive : migrer vers Spring Boot 4 / Spring Framework 7 (chantier séparé). Exception à réexaminer avant :
+CVE-2026-47884 exp:2027-06-30
+CVE-2026-47890 exp:2027-06-30
+CVE-2026-47892 exp:2027-06-30

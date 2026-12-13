@@ -27,6 +27,12 @@
 		<tomcat.version>10.1.59</tomcat.version>
 		<jackson-bom.version>2.21.8</jackson-bom.version>
 		<spring-framework.version>6.2.19</spring-framework.version>
+		<!-- ⬇️ AJOUT (rapport Trivy discovery-service) : guava, xstream, micrometer, httpcore5, bcprov -->
+		<guava.version>33.7.2-jre</guava.version>
+		<xstream.version>1.4.21</xstream.version>
+		<micrometer.version>1.15.12</micrometer.version>
+		<httpcore5.version>5.4.3</httpcore5.version>
+		<bcprov.version>1.85</bcprov.version>
 	</properties>
 
 	<dependencyManagement>
@@ -62,6 +68,37 @@
 				<version>${spring-framework.version}</version>
 				<type>pom</type>
 				<scope>import</scope>
+			</dependency>
+			<!-- ⬇️ AJOUT (rapport Trivy discovery-service) -->
+			<dependency>
+				<groupId>com.google.guava</groupId>
+				<artifactId>guava</artifactId>
+				<version>${guava.version}</version>
+			</dependency>
+			<dependency>
+				<groupId>com.thoughtworks.xstream</groupId>
+				<artifactId>xstream</artifactId>
+				<version>${xstream.version}</version>
+			</dependency>
+			<dependency>
+				<groupId>io.micrometer</groupId>
+				<artifactId>micrometer-core</artifactId>
+				<version>${micrometer.version}</version>
+			</dependency>
+			<dependency>
+				<groupId>org.apache.httpcomponents.core5</groupId>
+				<artifactId>httpcore5</artifactId>
+				<version>${httpcore5.version}</version>
+			</dependency>
+			<dependency>
+				<groupId>org.apache.httpcomponents.core5</groupId>
+				<artifactId>httpcore5-h2</artifactId>
+				<version>${httpcore5.version}</version>
+			</dependency>
+			<dependency>
+				<groupId>org.bouncycastle</groupId>
+				<artifactId>bcprov-jdk18on</artifactId>
+				<version>${bcprov.version}</version>
 			</dependency>
 		</dependencies>
 	</dependencyManagement>

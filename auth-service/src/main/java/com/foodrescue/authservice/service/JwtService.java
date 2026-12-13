@@ -5,6 +5,7 @@ import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.io.Decoders;
 import io.jsonwebtoken.security.Keys;
+import jakarta.annotation.PostConstruct; // ⬅️ AJOUT
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.stereotype.Service;
@@ -28,9 +29,34 @@ public class JwtService {
     @Value("${jwt.partial-expiration}")
     private long partialJwtExpiration;
 
+    // ⬇️ AJOUT : en production (app.security.strict-secrets=true), refuse de démarrer avec le secret par défaut du dépôt
+    @Value("${app.security.strict-secrets:false}")
+    private boolean strictSecrets;
+
+    static final String DEFAULT_SECRET = "MaCleSecreteParDefautPourLeDeveloppementLocalQuiDoitFaireAuMoins256BitsDeLongueur";
+
+    @PostConstruct
+    void validateSecret() {
+        if (strictSecrets && (secretKey == null || DEFAULT_SECRET.equals(secretKey) || secretKey.length() < 43)) {
+            throw new IllegalStateException("JWT_SECRET absent, trop court ou égal à la valeur par défaut du dépôt : "
+                    + "définissez un secret aléatoire d'au moins 256 bits (ex : openssl rand -base64 48).");
+        }
+    }
+
+    // ⬇️ AJOUT : durée de vie du jeton en secondes (sert aussi de durée du cookie)
+    public long getExpirationSeconds() {
+        return jwtExpiration / 1000;
+    }
+
     // Surcharge pour accepter l'entité User et embarquer l'UUID
     public String generateToken(User user) {
+        return generateToken(user, System.currentTimeMillis());
+    }
+
+    // ⬇️ AJOUT : « auth_time » = instant de la connexion initiale, conservé à chaque renouvellement (durée maximale de session)
+    public String generateToken(User user, long authTimeMillis) {
         Map<String, Object> extraClaims = new HashMap<>();
+        extraClaims.put("auth_time", authTimeMillis);
         extraClaims.put("userId", user.getId()); // Injection de l'UUID dans le JWT
         extraClaims.put("roles", user.getAuthorities().stream()
                 .map(org.springframework.security.core.GrantedAuthority::getAuthority)
@@ -72,6 +98,20 @@ public class JwtService {
                 .compact();
     }
     // ----------------------------------
+
+    // ⬇️ AJOUT : instant de la connexion initiale (à défaut, date d'émission du jeton : anciens jetons sans auth_time)
+    public Long extractAuthTime(String token) {
+        try {
+            Number authTime = extractClaim(token, claims -> claims.get("auth_time", Number.class));
+            if (authTime != null) {
+                return authTime.longValue();
+            }
+            Date issuedAt = extractClaim(token, Claims::getIssuedAt);
+            return issuedAt != null ? issuedAt.getTime() : null;
+        } catch (Exception e) {
+            return null;
+        }
+    }
 
     public boolean isPartialToken(String token) {
         try {

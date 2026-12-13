@@ -1,6 +1,6 @@
 # GitOps workflow
 
-Schéma cible proposé ; le pipeline officiel possède déjà les tests Maven/SonarQube, Trivy SCA et image, Gitleaks, tags SHA et latest, publication hors PR. Trivy reste informatif ; le gate global de publication et l'intégration frontend sont des améliorations à réaliser.
+Schéma cible proposé ; au 12 décembre 2026, le pipeline officiel inclut Maven/SonarQube, build/lint frontend, Gitleaks, Trivy informatif et gate image CRITICAL corrigible avec exceptions. Publication Java uniquement sur main hors PR, tags SHA et latest. Gate global et image frontend restent à coordonner.
 
 ```mermaid
 flowchart LR
@@ -19,4 +19,4 @@ flowchart LR
  R[Git revert release] --> G
 ```
 
-Aucune publication depuis une PR. Le passage à une politique de scans bloquants et l'abandon du tag latest restent à valider.
+Aucune publication depuis une PR. Le durcissement des gates restants et l'utilisation exclusive de SHA/digests dans les manifests restent à valider.

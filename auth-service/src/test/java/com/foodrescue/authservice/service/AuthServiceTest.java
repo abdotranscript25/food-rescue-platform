@@ -600,4 +600,113 @@ class AuthServiceTest {
 
         assertTrue(exception.getMessage().contains("Le MFA n'est pas activé"));
     }
+
+    // ==========================================
+    // 🆕 Inscription : contrôle des saisies (injections, formats)
+    // ==========================================
+    @Test
+    @DisplayName("Register : prénom, nom, téléphone, ville ou véhicule invalides → 400")
+    void register_shouldRejectInvalidFields() {
+        RegisterRequest badFirstName = registerRequest("f1@test.com", "pass123");
+        badFirstName.setFirstName("<script>alert(1)</script>");
+        RegisterRequest badLastName = registerRequest("f2@test.com", "pass123");
+        badLastName.setLastName("Robert'); DROP TABLE users;--");
+        RegisterRequest badPhone = registerRequest("f3@test.com", "pass123");
+        badPhone.setPhone("06-abc");
+        RegisterRequest badCity = registerRequest("f4@test.com", "pass123");
+        badCity.setCity("{{7*7}}");
+        RegisterRequest badVehicle = registerRequest("f5@test.com", "pass123");
+        badVehicle.setVehicleType("FUSEE");
+        RegisterRequest badEmail = registerRequest("pas-un-email", "pass123");
+
+        for (RegisterRequest request : new RegisterRequest[]{badFirstName, badLastName, badPhone, badCity, badVehicle, badEmail}) {
+            ResponseStatusException ex = assertThrows(ResponseStatusException.class, () -> authService.register(request));
+            assertEquals(400, ex.getStatusCode().value());
+        }
+        assertEquals(0, userRepository.count());
+    }
+
+    @Test
+    @DisplayName("Register : les saisies valides sont nettoyées (espaces) et acceptées, y compris un véhicule en minuscules")
+    void register_shouldNormalizeValidFields() {
+        RegisterRequest request = registerRequest("  clean@test.com ", "pass123");
+        request.setFirstName("  Amine ");
+        request.setPhone("+212 6 12 34 56 78");
+        request.setCity("Marrakech");
+        request.setAddress("12 rue d'Agadir, N°3");
+        request.setVehicleType("moto");
+
+        AuthResponse response = authService.register(request);
+
+        assertEquals("clean@test.com", response.getEmail());
+        assertEquals("Amine", response.getFirstName());
+        assertTrue(userRepository.findByEmail("clean@test.com").isPresent());
+    }
+
+    @Test
+    @DisplayName("Register : un mot de passe de plus de 72 caractères est refusé (limite de BCrypt)")
+    void register_shouldRejectTooLongPassword() {
+        ResponseStatusException ex = assertThrows(ResponseStatusException.class,
+                () -> authService.register(registerRequest("long@test.com", "a".repeat(73))));
+
+        assertEquals(400, ex.getStatusCode().value());
+        assertTrue(ex.getReason().contains("72"));
+    }
+
+    // ==========================================
+    // 🆕 Session glissante : refresh
+    // ==========================================
+    @Test
+    @DisplayName("Refresh : renouvelle le jeton en conservant l'instant de la connexion initiale")
+    void refresh_shouldIssueNewTokenKeepingAuthTime() {
+        authService.register(registerRequest("refresh@test.com", "pass123"));
+        String token = authService.login(LoginRequest.builder().email("refresh@test.com").password("pass123").build()).getToken();
+
+        AuthResponse refreshed = authService.refresh("refresh@test.com", token);
+
+        assertNotNull(refreshed.getToken());
+        assertEquals("refresh@test.com", refreshed.getEmail());
+        assertEquals(jwtService.extractAuthTime(token), jwtService.extractAuthTime(refreshed.getToken()));
+        loginAttemptService.reset("refresh@test.com");
+    }
+
+    @Test
+    @DisplayName("Refresh : refusé (401) si la session dépasse la durée maximale, même avec un jeton valide")
+    void refresh_shouldRejectSessionOlderThanAbsoluteMax() {
+        authService.register(registerRequest("old@test.com", "pass123"));
+        User user = userRepository.findByEmail("old@test.com").orElseThrow();
+        String oldToken = jwtService.generateToken(user, System.currentTimeMillis() - 9 * 3_600_000L); // connexion il y a 9 h (> 8 h)
+
+        ResponseStatusException ex = assertThrows(ResponseStatusException.class, () -> authService.refresh("old@test.com", oldToken));
+
+        assertEquals(401, ex.getStatusCode().value());
+        assertTrue(ex.getReason().contains("expiré"));
+    }
+
+    @Test
+    @DisplayName("Refresh : un compte suspendu ne peut plus prolonger sa session (403)")
+    void refresh_shouldRejectSuspendedUser() {
+        authService.register(registerRequest("susp@test.com", "pass123"));
+        User user = userRepository.findByEmail("susp@test.com").orElseThrow();
+        String token = jwtService.generateToken(user);
+        user.setStatus(UserStatus.SUSPENDED);
+        userRepository.save(user);
+
+        ResponseStatusException ex = assertThrows(ResponseStatusException.class, () -> authService.refresh("susp@test.com", token));
+
+        assertEquals(403, ex.getStatusCode().value());
+    }
+
+    @Test
+    @DisplayName("Refresh : utilisateur inconnu ou jeton absent → 401")
+    void refresh_shouldRejectUnknownUserOrMissingToken() {
+        assertEquals(401, assertThrows(ResponseStatusException.class,
+                () -> authService.refresh("inconnu@test.com", "x")).getStatusCode().value());
+
+        authService.register(registerRequest("notoken@test.com", "pass123"));
+        assertEquals(401, assertThrows(ResponseStatusException.class,
+                () -> authService.refresh("notoken@test.com", null)).getStatusCode().value());
+        assertEquals(401, assertThrows(ResponseStatusException.class,
+                () -> authService.refresh("notoken@test.com", "jeton.invalide")).getStatusCode().value());
+    }
 }

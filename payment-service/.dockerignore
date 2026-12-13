@@ -1,0 +1,11 @@
+# Fichiers inutiles (ou sensibles) à l'intérieur de l'image
+target/
+.git
+.gitignore
+.idea/
+.vscode/
+*.iml
+*.md
+.env
+.env.*
+Dockerfile

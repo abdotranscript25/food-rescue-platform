@@ -235,4 +235,50 @@ class DeliveryControllerTest {
         mockMvc.perform(get("/api/deliveries/reservation/999"))
                 .andExpect(status().isNotFound());
     }
+
+    // ==========================================
+    // 🆕 VIE PRIVÉE : aperçu d'une course avant acceptation
+    // ==========================================
+
+    @Test
+    @WithMockUser(authorities = "ROLE_DRIVER")
+    @DisplayName("GET /available : adresse du client approximative, coordonnées arrondies, pas d'identifiant client")
+    void getAvailable_ShouldMaskCustomerDetails() throws Exception {
+        Delivery exact = Delivery.builder()
+                .id(5L).reservationId(500L)
+                .consumerId("consumer-secret").merchantId("merchant-secret")
+                .status(DeliveryStatus.PENDING)
+                .pickupAddress("Boulangerie Atlas, Gueliz, Marrakech")
+                .pickupLatitude(31.63456).pickupLongitude(-8.00912)
+                .deliveryAddress("12, Rue Ibn Sina, Gueliz, Marrakech, Maroc")
+                .deliveryLatitude(31.63456).deliveryLongitude(-8.00912)
+                .build();
+        when(deliveryService.getAvailableDeliveries()).thenReturn(Collections.singletonList(exact));
+
+        mockMvc.perform(get("/api/deliveries/available"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].id").value(5))
+                .andExpect(jsonPath("$[0].deliveryAddress").value("Gueliz, Marrakech, Maroc"))
+                .andExpect(jsonPath("$[0].deliveryLatitude").value(31.63))
+                .andExpect(jsonPath("$[0].deliveryLongitude").value(-8.01))
+                .andExpect(jsonPath("$[0].pickupAddress").value("Boulangerie Atlas, Gueliz, Marrakech"))
+                .andExpect(jsonPath("$[0].consumerId").doesNotExist())
+                .andExpect(jsonPath("$[0].merchantId").doesNotExist());
+    }
+
+    @Test
+    @WithMockUser(authorities = "ROLE_DRIVER")
+    @DisplayName("GET /available : adresse trop courte ou absente → message générique, coordonnées absentes tolérées")
+    void getAvailable_ShouldHandleShortOrMissingAddress() throws Exception {
+        Delivery shortAddress = Delivery.builder().id(6L).reservationId(600L).status(DeliveryStatus.PENDING)
+                .deliveryAddress("Rue seule").build();
+        Delivery noAddress = Delivery.builder().id(7L).reservationId(700L).status(DeliveryStatus.PENDING).build();
+        when(deliveryService.getAvailableDeliveries()).thenReturn(java.util.List.of(shortAddress, noAddress));
+
+        mockMvc.perform(get("/api/deliveries/available"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].deliveryAddress").value("Adresse communiquée après acceptation de la course."))
+                .andExpect(jsonPath("$[1].deliveryAddress").value("Adresse communiquée après acceptation de la course."))
+                .andExpect(jsonPath("$[1].deliveryLatitude").doesNotExist());
+    }
 }

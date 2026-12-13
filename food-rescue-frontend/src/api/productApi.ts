@@ -1,7 +1,7 @@
 import axiosClient from './axiosClient';
 
 export interface ProductResponse {
-  id: any;
+  id: string; // ⬅️ CORRIGÉ : any -> string
   name: string;
   description: string;
   category: string;
@@ -33,7 +33,8 @@ export const productApi = {
     return data;
   },
 
-  getProductById: async (id: any): Promise<ProductResponse> => {
+  // ⬇️ CORRIGÉ : any -> string
+  getProductById: async (id: string): Promise<ProductResponse> => {
     const { data } = await axiosClient.get<ProductResponse>(`/api/products/${id}`);
     return data;
   },
@@ -48,12 +49,14 @@ export const productApi = {
     return data;
   },
 
-  updateProduct: async (id: any, request: ProductRequest): Promise<ProductResponse> => {
+  // ⬇️ CORRIGÉ : any -> string
+  updateProduct: async (id: string, request: ProductRequest): Promise<ProductResponse> => {
     const { data } = await axiosClient.put<ProductResponse>(`/api/products/${id}`, request);
     return data;
   },
 
-  deleteProduct: async (id: any): Promise<void> => {
+  // ⬇️ CORRIGÉ : any -> string
+  deleteProduct: async (id: string): Promise<void> => {
     await axiosClient.delete(`/api/products/${id}`);
   },
 };

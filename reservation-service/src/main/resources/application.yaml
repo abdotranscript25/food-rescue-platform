@@ -46,7 +46,7 @@ jwt:
 # À activer avec la variable d'environnement RESERVATION_PAYMENT_PENDING_ENABLED=true
 reservation:
   payment:
-    pending-enabled: ${RESERVATION_PAYMENT_PENDING_ENABLED:false}
+    pending-enabled: ${RESERVATION_PAYMENT_PENDING_ENABLED:true} # ⬅️ MODIFIÉ : true par défaut pour sécuriser
     pending-timeout-minutes: 40   # doit rester supérieur à la durée de la session Stripe (35 min)
     cleanup-interval-ms: 60000    # passage de l'annulation automatique toutes les 60 secondes
 

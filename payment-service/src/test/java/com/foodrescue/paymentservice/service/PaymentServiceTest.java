@@ -102,10 +102,23 @@ class PaymentServiceTest {
         return mockedSession;
     }
 
+    // Remplacez votre ancienne méthode feignWithStatus par celle-ci :
     private FeignException feignWithStatus(int status) {
-        FeignException exception = mock(FeignException.class);
-        when(exception.status()).thenReturn(status);
-        return exception;
+        return FeignException.errorStatus(
+                "methodKey",
+                feign.Response.builder()
+                        .status(status)
+                        .reason("Simulated Feign Error")
+                        .request(feign.Request.create(
+                                feign.Request.HttpMethod.GET,
+                                "/test",
+                                java.util.Map.of(),
+                                null,
+                                null,
+                                null
+                        ))
+                        .build()
+        );
     }
 
     // ==========================================
@@ -442,13 +455,8 @@ class PaymentServiceTest {
     void handleExpiredSession_shouldTolerateAlreadyCancelled() {
         pendingPayment(1L, "cs_expired_400");
         pendingPayment(2L, "cs_expired_404");
-
-        // ⬇️ CORRECTION : Séparation de la création du mock Mockito
-        FeignException ex400 = feignWithStatus(400);
-        FeignException ex404 = feignWithStatus(404);
-
-        when(reservationClient.cancelReservation(1L)).thenThrow(ex400);
-        when(reservationClient.cancelReservation(2L)).thenThrow(ex404);
+        when(reservationClient.cancelReservation(1L)).thenThrow(feignWithStatus(400));
+        when(reservationClient.cancelReservation(2L)).thenThrow(feignWithStatus(404));
 
         assertDoesNotThrow(() -> paymentService.handleExpiredSession("cs_expired_400"));
         assertDoesNotThrow(() -> paymentService.handleExpiredSession("cs_expired_404"));
@@ -461,11 +469,7 @@ class PaymentServiceTest {
     @DisplayName("handleExpiredSession : erreur serveur (500) → remonte pour que Stripe réessaie, paiement reste PENDING")
     void handleExpiredSession_shouldRethrowServerErrors() {
         pendingPayment(1L, "cs_expired_500");
-
-        // ⬇️ CORRECTION : Séparation de la création du mock Mockito
-        FeignException ex500 = feignWithStatus(500);
-
-        when(reservationClient.cancelReservation(1L)).thenThrow(ex500);
+        when(reservationClient.cancelReservation(1L)).thenThrow(feignWithStatus(500));
 
         assertThrows(FeignException.class, () -> paymentService.handleExpiredSession("cs_expired_500"));
 

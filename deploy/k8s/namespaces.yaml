@@ -1,0 +1,27 @@
+# Namespaces du cluster Food Rescue (SCRUM-35)
+#   foodrescue-infra : PostgreSQL, RabbitMQ
+#   foodrescue-app   : microservices et frontend
+#   monitoring       : Prometheus, Grafana, Loki
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: foodrescue-infra
+  labels:
+    app.kubernetes.io/part-of: foodrescue
+    foodrescue/tier: infra
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: foodrescue-app
+  labels:
+    app.kubernetes.io/part-of: foodrescue
+    foodrescue/tier: app
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: monitoring
+  labels:
+    app.kubernetes.io/part-of: foodrescue
+    foodrescue/tier: monitoring

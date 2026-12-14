@@ -1,0 +1,118 @@
+# PostgreSQL pour Food Rescue (SCRUM-62)
+# Une instance sur le nœud étiqueté foodrescue/role=infra (k3s-1), stockage local-path.
+# Le mot de passe du super-utilisateur vient du Secret "postgres-credentials"
+# (voir infra/scripts/create-infra-secrets.sh) : aucun mot de passe n'est écrit dans ce fichier.
+# Les 7 bases et 7 utilisateurs sont créés APRÈS le démarrage par le Job postgres-init-job.yaml
+# (et non par des scripts d'initialisation dans l'image, qui rendaient le premier démarrage fragile).
+apiVersion: v1
+kind: Service
+metadata:
+  name: postgres-headless
+  namespace: foodrescue-infra
+spec:
+  clusterIP: None
+  selector:
+    app: postgres
+  ports:
+    - name: postgresql
+      port: 5432
+---
+# Adresse utilisée par les microservices : postgres.foodrescue-infra.svc.cluster.local:5432
+apiVersion: v1
+kind: Service
+metadata:
+  name: postgres
+  namespace: foodrescue-infra
+spec:
+  selector:
+    app: postgres
+  ports:
+    - name: postgresql
+      port: 5432
+      targetPort: 5432
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: postgres
+  namespace: foodrescue-infra
+spec:
+  serviceName: postgres-headless
+  replicas: 1
+  selector:
+    matchLabels:
+      app: postgres
+  template:
+    metadata:
+      labels:
+        app: postgres
+    spec:
+      nodeSelector:
+        foodrescue/role: infra
+      terminationGracePeriodSeconds: 120
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 999
+        runAsGroup: 999
+        fsGroup: 999
+        # Ne pas réappliquer les droits de groupe à tout le volume à chaque montage : PostgreSQL refuse de démarrer
+        # si son dossier de données est accessible au groupe.
+        fsGroupChangePolicy: OnRootMismatch
+        # Le profil AppArmor par défaut de containerd sur k3s-1 refuse le signal que PostgreSQL envoie à son
+        # propre processus checkpointer (log : "could not signal for checkpoint: Permission denied", EACCES).
+        # Exception limitée à ce pod ; les autres protections (non-root, pas d'élévation de privilèges) restent.
+        appArmorProfile:
+          type: Unconfined
+      containers:
+        - name: postgres
+          image: postgres:16.6
+          ports:
+            - name: postgresql
+              containerPort: 5432
+          env:
+            - name: POSTGRES_USER
+              value: postgres
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: postgres-credentials
+                  key: POSTGRES_PASSWORD
+            - name: PGDATA
+              value: /var/lib/postgresql/data/pgdata
+          # Journaux utiles au diagnostic du démarrage
+          args: ["-c", "log_checkpoints=on", "-c", "log_connections=off"]
+          securityContext:
+            allowPrivilegeEscalation: false
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              memory: 1Gi
+          # Fenêtre de 10 minutes pour le premier démarrage (initdb) avant tout redémarrage
+          startupProbe:
+            exec:
+              command: ["pg_isready", "-h", "127.0.0.1", "-U", "postgres"]
+            periodSeconds: 10
+            failureThreshold: 60
+          readinessProbe:
+            exec:
+              command: ["pg_isready", "-h", "127.0.0.1", "-U", "postgres"]
+            periodSeconds: 10
+          livenessProbe:
+            exec:
+              command: ["pg_isready", "-h", "127.0.0.1", "-U", "postgres"]
+            periodSeconds: 20
+            failureThreshold: 5
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/postgresql/data
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        storageClassName: local-path
+        resources:
+          requests:
+            storage: 10Gi

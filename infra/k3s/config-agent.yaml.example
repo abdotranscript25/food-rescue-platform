@@ -1,0 +1,19 @@
+# Modèle de configuration d'un agent K3s (k3s-2, k3s-3)
+# Copié vers /etc/rancher/k3s/config.yaml par infra/scripts/join-agent.sh, qui remplace
+# les valeurs __...__ . Le jeton n'est JAMAIS écrit dans ce modèle ni dans Git :
+# le script le demande à la saisie.
+
+# Adresse du server : IP Tailscale de k3s-1
+server: "https://__SERVER_IP__:6443"
+token: "__TOKEN__"
+
+node-name: __NODE_NAME__
+# IP Tailscale de ce nœud (tailscale ip -4)
+node-ip: "__NODE_IP__"
+
+# Cilium remplace kube-proxy : l'option doit aussi être active sur les agents
+disable-kube-proxy: true
+
+# Placement : les microservices et le frontend tournent sur les agents
+node-label:
+  - "foodrescue/role=app"

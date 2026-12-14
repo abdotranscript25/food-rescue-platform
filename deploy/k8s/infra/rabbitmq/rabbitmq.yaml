@@ -1,0 +1,124 @@
+# RabbitMQ pour Food Rescue (SCRUM-62)
+# Sur le nœud étiqueté foodrescue/role=infra (k3s-1), stockage local-path.
+# L'utilisateur et le mot de passe viennent du Secret "rabbitmq-credentials"
+# (voir infra/scripts/create-infra-secrets.sh) : le compte guest/guest du Compose n'est pas repris.
+apiVersion: v1
+kind: Service
+metadata:
+  name: rabbitmq-headless
+  namespace: foodrescue-infra
+spec:
+  clusterIP: None
+  selector:
+    app: rabbitmq
+  ports:
+    - name: amqp
+      port: 5672
+---
+# Adresse utilisée par les microservices : rabbitmq.foodrescue-infra.svc.cluster.local:5672
+# Le port 15672 (interface de gestion) reste interne : accès par kubectl port-forward uniquement.
+apiVersion: v1
+kind: Service
+metadata:
+  name: rabbitmq
+  namespace: foodrescue-infra
+spec:
+  selector:
+    app: rabbitmq
+  ports:
+    - name: amqp
+      port: 5672
+      targetPort: 5672
+    - name: management
+      port: 15672
+      targetPort: 15672
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: rabbitmq
+  namespace: foodrescue-infra
+spec:
+  serviceName: rabbitmq-headless
+  replicas: 1
+  selector:
+    matchLabels:
+      app: rabbitmq
+  template:
+    metadata:
+      labels:
+        app: rabbitmq
+    spec:
+      nodeSelector:
+        foodrescue/role: infra
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 999
+        runAsGroup: 999
+        fsGroup: 999
+        # Ne pas réappliquer les droits de groupe à tout le volume à chaque montage : sinon .erlang.cookie
+        # devient lisible par le groupe et RabbitMQ refuse de démarrer ("must be accessible by owner only").
+        fsGroupChangePolicy: OnRootMismatch
+        seccompProfile:
+          type: RuntimeDefault
+        # Le profil AppArmor par défaut de containerd sur k3s-1 refuse les signaux internes d'Erlang
+        # (dmesg : apparmor="DENIED" operation="signal" comm="inet_gethost"). Exception limitée à ce pod.
+        appArmorProfile:
+          type: Unconfined
+      containers:
+        - name: rabbitmq
+          image: rabbitmq:3.13-management
+          ports:
+            - name: amqp
+              containerPort: 5672
+            - name: management
+              containerPort: 15672
+          env:
+            - name: RABBITMQ_DEFAULT_USER
+              valueFrom:
+                secretKeyRef:
+                  name: rabbitmq-credentials
+                  key: RABBITMQ_DEFAULT_USER
+            - name: RABBITMQ_DEFAULT_PASS
+              valueFrom:
+                secretKeyRef:
+                  name: rabbitmq-credentials
+                  key: RABBITMQ_DEFAULT_PASS
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              memory: 1Gi
+          # Sondes TCP sur le port AMQP : les outils rabbitmq-diagnostics lancent une machine Erlang à chaque appel
+          # et dépassaient le délai sur k3s-1 (pod resté 0/1 et redémarré alors que le serveur était démarré).
+          startupProbe:
+            tcpSocket:
+              port: amqp
+            periodSeconds: 10
+            failureThreshold: 60
+          readinessProbe:
+            tcpSocket:
+              port: amqp
+            periodSeconds: 10
+          livenessProbe:
+            tcpSocket:
+              port: amqp
+            periodSeconds: 30
+            failureThreshold: 5
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/rabbitmq
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        storageClassName: local-path
+        resources:
+          requests:
+            storage: 2Gi

@@ -18,22 +18,22 @@
         <sonar.projectKey>abdotranscript25_food-rescue-platform</sonar.projectKey>
 
         <!-- Propriétés de versions corrigées ciblées (CVE api-gateway) -->
-        <netty.version>4.1.137.Final</netty.version>
-        <jackson-bom.version>2.21.8</jackson-bom.version>
-        <bcprov.version>1.85</bcprov.version>
-        <guava.version>33.7.2-jre</guava.version>
+        <netty.version>4.2.22.Final</netty.version>
+        <jackson-bom.version>2.23.1</jackson-bom.version>
+        <bcprov.version>1.87</bcprov.version>
+        <guava.version>33.8.0-jre</guava.version>
         <xstream.version>1.4.21</xstream.version>
-        <httpcore5.version>5.4.3</httpcore5.version>
+        <httpcore5.version>5.5.1</httpcore5.version>
 
         <!-- Propriétés de versions corrigées ciblées (CVE auth-service) -->
         <commons-fileupload.version>1.6.0</commons-fileupload.version>
-        <micrometer.version>1.15.12</micrometer.version>
-        <tomcat.version>10.1.59</tomcat.version>
+        <micrometer.version>1.18.0</micrometer.version>
+        <tomcat.version>10.1.63</tomcat.version>
         <spring-framework.version>6.2.19</spring-framework.version>
-        <spring-data-commons.version>3.5.12</spring-data-commons.version>
+        <spring-data-commons.version>3.5.13</spring-data-commons.version>
 
         <!-- Propriétés de versions corrigées ciblées (CVE delivery-service) -->
-        <amqp-client.version>5.34.0</amqp-client.version>
+        <amqp-client.version>5.38.0</amqp-client.version>
 
         <!-- Propriétés de versions corrigées ciblées (CVE discovery-service) -->
         <freemarker.version>2.3.35</freemarker.version>

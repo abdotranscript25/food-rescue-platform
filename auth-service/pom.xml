@@ -5,7 +5,7 @@
 	<parent>
 		<groupId>org.springframework.boot</groupId>
 		<artifactId>spring-boot-starter-parent</artifactId>
-		<version>3.5.14</version>
+		<version>3.5.16</version>
 		<relativePath/>
 	</parent>
 	<groupId>com.foodrescue</groupId>
@@ -16,23 +16,23 @@
 
 	<properties>
 		<java.version>21</java.version>
-		<spring-cloud.version>2025.0.0</spring-cloud.version>
-		<jjwt.version>0.12.6</jjwt.version>
+		<spring-cloud.version>2025.1.5</spring-cloud.version>
+		<jjwt.version>0.13.0</jjwt.version>
 		<totp.version>1.7.1</totp.version>            <!-- AJOUT MFA -->
-		<zxing.version>3.5.3</zxing.version>          <!-- AJOUT MFA -->
+		<zxing.version>3.5.4</zxing.version>          <!-- AJOUT MFA -->
 
 		<!-- Propriétés de versions corrigées ciblées (CVE auth-service) -->
 		<commons-fileupload.version>1.6.0</commons-fileupload.version>
-		<micrometer.version>1.15.12</micrometer.version>
-		<tomcat.version>10.1.59</tomcat.version> <!-- ⬅️ MODIFIÉ : 10.1.54 -> 10.1.59 -->
+		<micrometer.version>1.18.0</micrometer.version>
+		<tomcat.version>10.1.63</tomcat.version> <!-- ⬅️ MODIFIÉ : 10.1.54 -> 10.1.59 -->
 		<spring-framework.version>6.2.19</spring-framework.version>
-		<spring-data-commons.version>3.5.12</spring-data-commons.version>
+		<spring-data-commons.version>3.5.13</spring-data-commons.version>
 		<!-- ⬇️ AJOUT : Propriétés manquantes pour couvrir les CVE -->
-		<jackson-bom.version>2.21.8</jackson-bom.version>
-		<bcprov.version>1.85</bcprov.version>
-		<httpcore5.version>5.4.3</httpcore5.version>
+		<jackson-bom.version>2.23.1</jackson-bom.version>
+		<bcprov.version>1.87</bcprov.version>
+		<httpcore5.version>5.5.1</httpcore5.version>
 		<!-- ⬇️ AJOUT (rapport Trivy auth-service) : guava 14.0.1 et xstream 1.4.20 arrivent via le client Eureka -->
-		<guava.version>33.7.2-jre</guava.version>
+		<guava.version>33.8.0-jre</guava.version>
 		<xstream.version>1.4.21</xstream.version>
 	</properties>
 
@@ -102,7 +102,7 @@
 		<dependency>
 			<groupId>org.projectlombok</groupId>
 			<artifactId>lombok</artifactId>
-			<version>1.18.42</version>
+			<version>1.18.48</version>
 			<optional>true</optional>
 		</dependency>
 		<dependency>
@@ -235,7 +235,7 @@
 								<path>
 									<groupId>org.projectlombok</groupId>
 									<artifactId>lombok</artifactId>
-									<version>1.18.42</version>
+									<version>1.18.48</version>
 								</path>
 							</annotationProcessorPaths>
 						</configuration>
@@ -249,7 +249,7 @@
 								<path>
 									<groupId>org.projectlombok</groupId>
 									<artifactId>lombok</artifactId>
-									<version>1.18.42</version>
+									<version>1.18.48</version>
 								</path>
 							</annotationProcessorPaths>
 						</configuration>
@@ -261,7 +261,7 @@
 			<plugin>
 				<groupId>org.jacoco</groupId>
 				<artifactId>jacoco-maven-plugin</artifactId>
-				<version>0.8.12</version>
+				<version>0.8.16</version>
 				<executions>
 					<execution>
 						<id>jacoco-prepare-agent</id>

@@ -1,31 +1,22 @@
-# Network architecture
+# Flux réseau de Food Rescue
 
-Schéma cible proposé, non déployé. Voir ADR pour les contraintes et limites.
+Cible du 16 décembre 2026. Les VM communiquent via Tailscale. Cilium assure le réseau des pods. Le WAF constitue l’unique entrée applicative. Le [modèle serveur](../../infra/k3s/config-server.yaml.example) désactive Traefik intégré. Valider avec Malak le contrôleur interne dédié, les certificats et le filtrage avant toute exposition.
 
 ```mermaid
 flowchart TD
- U[Client autorisé tailnet] -->|HTTPS 443| W[WAF sur agent désigné]
- W --> I[Traefik ClusterIP]
- I --> F[Frontend]
- I --> G[API Gateway]
- G --> APP[Services app / Eureka / Payment / Delivery]
- APP --> DATA[7 PostgreSQL / RabbitMQ]
- subgraph VPN[Tailscale - réseau privé entre VM]
- S[k3s-1 Server] --- A[k3s-2 Agent]
- S --- B[k3s-3 Agent]
- A --- B
- end
- subgraph CNI[Cilium - réseau pods]
- I
- F
- G
- APP
- DATA
- end
- VPN -. transport sous-jacent .-> CNI
- APP -->|HTTPS sortant contrôlé| ST[Stripe mode test]
- APP -->|SMTP sortant contrôlé| SMTP[SMTP test]
- OPS[OPS autorisé] -->|API privée 6443| S
+ U[Client autorisé] -->|HTTPS 443| W[WAF]
+ W --> T[Traefik interne ClusterIP]
+ T -->|/| F[React]
+ T -->|/api| G[Gateway 8080]
+ G --> M[Services métier]
+ G --> E[Eureka 8761]
+ M --> E
+ M -->|7 services| P[PostgreSQL 5432]
+ M -->|5 services| R[RabbitMQ 5672]
+ M -->|Payment| S[Stripe test HTTPS]
+ M -->|Notification| N[SMTP test 587]
 ```
 
-Le webhook Stripe requiert une stratégie de test et, si nécessaire, une entrée HTTPS publique protégée par le WAF ; aucun contournement direct.
+Les Services de données restent dans `foodrescue-infra`. Utiliser `postgres.foodrescue-infra.svc.cluster.local` et `rabbitmq.foodrescue-infra.svc.cluster.local` depuis `foodrescue-app`. Vérifier le domaine DNS et les flux autorisés depuis chaque agent avec Hubble. Le port de gestion RabbitMQ reste réservé aux opérations internes.
+
+Le webhook Stripe de test doit emprunter le WAF. Vérifier la signature et l’idempotence avant la recette. Pour les flux par service, voir les [contrats de l’ADR](../adr/ADR-001-deployment-strategy.md).

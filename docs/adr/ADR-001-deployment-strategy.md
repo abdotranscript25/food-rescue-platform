@@ -3,8 +3,8 @@
 - Ticket : [SCRUM-34](https://mouradelouatik04.atlassian.net/browse/SCRUM-34)
 - Responsable : Hiba Sidinou
 - Date : 9 décembre 2026
-- Statut : **Architecture de principe acceptée par l’équipe ; actualisation du périmètre en revue**. Validation collective de la version initiale confirmée par Hiba le 9 décembre 2026. Les ajouts Payment/Delivery et leur dimensionnement estimatif restent à valider par revue. K3s et exigence WAF validés par le professeur ; tests d’implémentation et choix définitif du WAF à réaliser dans les tickets concernés.
-- Dépôt officiel : [abdotranscript25/food-rescue-platform](https://github.com/abdotranscript25/food-rescue-platform), référence auditée pour cette actualisation : [`afae56f9f41fcff7cc737f20ce08227e55330b2a`](https://github.com/abdotranscript25/food-rescue-platform/commit/afae56f9f41fcff7cc737f20ce08227e55330b2a).
+- Révision du 16 décembre 2026 pour [SCRUM-59](https://mouradelouatik04.atlassian.net/browse/SCRUM-59). La [décision initiale](https://github.com/abdotranscript25/food-rescue-platform/pull/1) a été fusionnée. Cette révision documente les choix confirmés pour les agents et PostgreSQL. Les tests sur trois nœuds restent à réaliser.
+- Référence vérifiée sur le [dépôt officiel](https://github.com/abdotranscript25/food-rescue-platform/tree/71f567cecaa9446783656f89bd98a846affed515) à la révision `71f567cecaa9446783656f89bd98a846affed515`.
 - Référence expérimentale historique : `d1b5e4c067ab48d6bf37abe7f48cf960dd9e8b33` (mesures antérieures à cette actualisation). Les mesures historiques ne décrivent pas les 18 composants actuels.
 
 ## 1. Contexte et contraintes
@@ -24,7 +24,17 @@ Food Rescue Platform est une application distribuée Spring Boot / React, Postgr
 
 Les catégories hébergement (local/VPS/cloud) et orchestration (Compose/Kubernetes) sont orthogonales. Aucun tarif fournisseur n'a été chiffré ; le coût d'abonnement à l'infrastructure retenue est visé à zéro, hors matériel, énergie et Internet existants. Vérifier les conditions d'usage Tailscale pour les trois membres.
 
-## 3. Inventaire et dépendances (code réel)
+## 3. Inventaire par environnement
+
+| Périmètre | Décompte | Usage |
+|---|---|---|
+| Benchmark historique | 14 conteneurs | Mesures au repos avant Payment et Delivery |
+| Docker Compose | 18 conteneurs | 10 Java, 7 instances PostgreSQL et RabbitMQ, hors React et supervision |
+| Cible K3s | 13 charges de travail | 11 Deployments prévus, dont React, et 2 StatefulSets. Le Job d’initialisation et les outils OPS sont exclus. |
+
+Pour la recette de SCRUM-37, contrôler les fonctionnalités et les sept bases individuellement. Le nombre de pods varie pendant les mises à jour. Les identifiants `postgres-*` du tableau suivant appartiennent à Compose. Utiliser les adresses de la section 4 sur K3s.
+
+### Environnement Docker Compose
 
 Le Compose principal officiel contient 18 composants (10 applications Java dont Eureka, 7 instances PostgreSQL, 1 broker). Le frontend React/Vite est hors Compose. Le Compose de monitoring séparé ajoute Prometheus et Grafana : 20 conteneurs si les deux compositions sont lancées, hors frontend. Les composants d'exploitation ne sont pas des microservices métier.
 
@@ -56,22 +66,23 @@ Sources : [Compose](https://github.com/abdotranscript25/food-rescue-platform/blo
 
 ```mermaid
 flowchart TD
-  U[Utilisateur autorisé] -->|HTTPS| W[WAF ModSecurity + OWASP CRS]
+  U[Utilisateur autorisé] -->|HTTPS| W[WAF à valider]
   W --> I[Ingress interne / Traefik ClusterIP]
   I -->|/| F[Frontend React]
   I -->|/api| G[API Gateway]
   subgraph K[Cluster K3s / Cilium]
     subgraph S[k3s-1 — Mounir — Server]
       CP[Control plane + SQLite]
-      DB[7 PostgreSQL + PVC locaux]
-      MQ[RabbitMQ + PVC local]
+      DB[PostgreSQL unique · 7 bases · 10 Gi]
+      MQ[RabbitMQ · 2 Gi]
     end
-    subgraph A[k3s-2 Malak et k3s-3 Hiba — Agents]
+    subgraph A["Agents · k3s-2 Hiba et k3s-3 Malak"]
       W
       I
       F
       G
-      M[Services Spring Boot dont Payment et Delivery]
+      M[8 services métier]
+      M -->|Product uniquement| V[PVC product-uploads · 2 Gi proposés]
       E[Eureka initial]
       AR[Argo CD / observabilité — placement à mesurer]
     end
@@ -85,12 +96,12 @@ flowchart TD
   Reg[Docker Hub — images immuables] --> K
 ```
 
-Les nœuds partagent un réseau privé Tailscale (WireGuard, sous réserve de connectivité). Le placement des applications est assuré par le scheduler, non par l'appartenance à un développeur. Malak : k3s-2 ; Hiba : k3s-3 (VM Hiba prévue). PostgreSQL et RabbitMQ seront fixés sur `k3s-1` (label `foodrescue.io/role=infra`), les applications sur les agents (`foodrescue.io/role=app`). Placement WAF proposé sur un agent désigné ; pas de bascule automatique de l'entrée dans la version initiale. Les services d'observabilité et Argo CD sont répartis après mesure, sans placement rigide sauf volumes locaux. Nœud server non tainté globalement si les composants d'infrastructure en ont besoin ; sélecteurs explicites pour les applications.
+Mounir héberge le serveur `k3s-1`. Hiba prépare `k3s-2` et Malak `k3s-3`, conformément au [guide proposé dans la PR 66](https://github.com/abdotranscript25/food-rescue-platform/pull/66). Chaque VM utilise Tailscale. Les StatefulSets ciblent `foodrescue/role=infra` sur le serveur. Les applications ciblent `foodrescue/role=app` sur les deux agents. Vérifier ces labels après la jonction. Le scheduler choisit l’agent selon les ressources et les contraintes des volumes. Éviter de fixer Product à un nom de machine avant la création du volume.
 
 ### Réseau et CNI
 
 - Tailscale installé **dans chaque VM Linux** ; trois identités de nœud distinctes ; IP Tailscale comme adresse de nœud K3s et certificat API compatible (`tls-san`). Pas d'exposition publique de TCP 6443. Accès inter-nœuds et administration limités par ACL et pare-feu.
-- K3s démarré sans Flannel, sans contrôleur NetworkPolicy intégré et sans kube-proxy (SCRUM-73) ; Cilium avec remplacement kube-proxy, endpoint API explicite accessible sur le réseau privé. Désactiver Traefik et ServiceLB intégrés si l'on installe les composants ingress dédiés ci-dessous. Bootstrap K3s/Cilium/Argo CD documenté et effectué hors dépendance circulaire ; config Helm versionnée.
+- Le [modèle du serveur](../../infra/k3s/config-server.yaml.example) désactive Flannel, le contrôleur de politiques réseau K3s, kube-proxy et Traefik. Les [valeurs Cilium](../../infra/cilium/values.yaml) prévoient le remplacement de kube-proxy et Hubble. ServiceLB n’est pas explicitement désactivé dans ce modèle. Vérifier les Services exposés. Installer le contrôleur Traefik interne séparément et vérifier sa classe Ingress avec Malak avant d’activer les routes.
 - Vérifier compatibilité kernel, versions K3s/Cilium/Helm, CIDR non chevauchants (LAN/VPN/pods/services), interface de tunnel Cilium, mode VXLAN proposé (UDP 8472 entre IP privées uniquement), MTU tenant compte de l'encapsulation Tailscale (MTU 1280 selon documentation) ; les valeurs exactes sont à établir au test. Ne pas supposer que le mode auto-détecté sélectionne la bonne interface.
 - Tester `tailscale status`, `tailscale ping`, connexion API TCP 6443, latence, pertes, débit, direct vs DERP, pods inter-nœuds, DNS et transfert de messages/taille de réponse. Prévoir une session prolongée et une coupure/reconnexion contrôlée. Si instable, repli réseau local commun ou host-only (sur machine suffisamment dimensionnée) à valider ; ne pas mélanger les topologies sans revoir l'ADR.
 - Cilium + Hubble Relay/UI et métriques Prometheus ; UI réservée à OPS. Policies default-deny ingress/egress dans namespaces applicatifs et infra, DNS et flux métiers explicites. Les règles L7 sur HTTP clair interne complètent, sans remplacer, l'autorisation applicative. Prévoir les flux de monitoring, Git/registry, API, probes et SMTP selon besoins et portée des règles. Déployer progressivement puis tester flux autorisés/interdits.
@@ -101,9 +112,30 @@ Comparer ModSecurity + OWASP CRS (images officielles reverse proxy Nginx/Apache,
 
 WAF en détection pendant les tests contrôlés, puis blocage avant exposition finale. Tester login/MFA, JSON, requêtes métier normales, refus de requêtes représentatives malveillantes et absence de contournement. Règles CRS, exceptions minimales, journaux sans cookies/tokens et rollback versionnés. WAF ne remplace ni IAM ni CSRF.
 
-### Namespaces et contrats proposés
+### Contrats Kubernetes pour SCRUM-59
 
-`foodrescue-app` (applications et Eureka), `foodrescue-data` (PostgreSQL/RabbitMQ), `foodrescue-edge` (WAF et Traefik), `argocd`, `monitoring`, `kube-system` (Cilium, DNS). Services internes ClusterIP ; conserver les noms Compose pour réduire les changements. FQDN inter-namespace : `postgres-auth.foodrescue-data.svc.cluster.local:5432`, `rabbitmq.foodrescue-data.svc.cluster.local:5672`. Dans app, `eureka-server:8761`, `api-gateway:8080`, etc. Exemples, domaine cluster à confirmer. Aucune console interne publique ; accès OPS via kubeconfig RBAC ou port-forward local.
+Les [namespaces déclarés](../../deploy/k8s/namespaces.yaml) sont `foodrescue-app`, `foodrescue-infra` et `monitoring`. Les emplacements du WAF et d’Argo CD restent à définir dans SCRUM-58 et SCRUM-60. Les noms ci-dessous supposent le domaine DNS `cluster.local`.
+
+| Destination | Adresse interne | Clients |
+|---|---|---|
+| PostgreSQL | `postgres.foodrescue-infra.svc.cluster.local:5432` | Sept services du tableau ci-dessous |
+| RabbitMQ | `rabbitmq.foodrescue-infra.svc.cluster.local:5672` | User, Reservation, Notification, Payment, Delivery |
+| Eureka | `http://eureka-server:8761/eureka/` | Gateway et huit services métier dans `foodrescue-app` |
+| Gateway | `api-gateway:8080` | Traefik via la route `/api` dans le namespace applicatif |
+
+Les sept bases partagent une instance PostgreSQL afin de limiter le nombre de processus à exploiter sur le serveur de 8 Go. Chaque propriétaire dispose d’un rôle dédié. Le [Job d’initialisation](../../deploy/k8s/infra/postgres/postgres-init-job.yaml) définit les couples suivants.
+
+| Service | Base | Rôle |
+|---|---|---|
+| offer-service | `foodrescue_offers` | `svc_offers` |
+| reservation-service | `foodrescue_reservations` | `svc_reservations` |
+| auth-service | `foodrescue_auth` | `svc_auth` |
+| user-service | `foodrescue_users` | `svc_users` |
+| product-service | `foodrescue_products` | `svc_products` |
+| payment-service | `foodrescue_payments` | `svc_payments` |
+| delivery-service | `foodrescue_deliveries` | `svc_deliveries` |
+
+Exemple pour Auth • `SPRING_DATASOURCE_URL=jdbc:postgresql://postgres.foodrescue-infra.svc.cluster.local:5432/foodrescue_auth` et `SPRING_DATASOURCE_USERNAME=svc_auth`. Malak fournit le mot de passe via un Secret dans `foodrescue-app`. Chaque service reçoit uniquement ses propres clés. Les Secrets administratifs restent dans `foodrescue-infra`. Vérifier les droits effectifs, la somme des pools de connexions et la restauration indépendante de chaque base. L’isolation des droits reste à démontrer.
 
 ### Découverte : conserver Eureka puis migrer conditionnellement
 
@@ -117,7 +149,17 @@ Phase 1 : conserver Eureka ; configurer `EUREKA_CLIENT_SERVICEURL_DEFAULTZONE` e
 
 ### Persistance et sauvegardes
 
-Le Compose actualisé ajoute product-uploads monté sur /app/uploads : prévoir un PVC distinct pour product-service, affinité au nœud porteur, droits d’écriture compatibles avec le conteneur, sauvegarde/restauration des fichiers et test de persistance après redéploiement. Le stockage local impose une seule réplique initiale de Product ; pas de bascule automatique. Les volumes Prometheus/Grafana sont à dimensionner séparément. Conserver initialement sept PostgreSQL distincts et RabbitMQ, chacun avec PVC local sur k3s-1 (8 volumes). StatefulSet ou opérateur approprié, service stable, volume binding/affinité vérifiés. Stockage `local-path` ou PV local explicite ; absence de réplication entre PC. Politique Retain ou protection équivalente vérifiée avant opérations destructives (prune GitOps non automatique pour ressources critiques). Backups pg_dump et restauration testée sur bases de test, procédures RabbitMQ adaptées (définitions et données/messages selon besoin, durabilité et récupération testées), backup cohérent du datastore SQLite K3s et de son token hors Git, copie chiffrée hors machine. RPO/RTO à fixer après essais ; pas de promesse SLA. `ddl-auto: update` présent : prévoir migrations contrôlées et compatibilité avant rollback applicatif.
+| Volume | Namespace | Taille demandée | Emplacement et responsabilité |
+|---|---|---:|---|
+| [PostgreSQL](../../deploy/k8s/infra/postgres/postgres.yaml) | `foodrescue-infra` | 10 Gi | Serveur, Mounir, SCRUM-62 |
+| [RabbitMQ](../../deploy/k8s/infra/rabbitmq/rabbitmq.yaml) | `foodrescue-infra` | 2 Gi | Serveur, Mounir, SCRUM-62 |
+| `product-uploads` | `foodrescue-app` | 2 Gi proposés | Agent de Product, Hiba, SCRUM-59 |
+
+Les deux StatefulSets déclarent `local-path` et `ReadWriteOnce`. Hiba prévoit le même couple pour le PVC séparé de Product. Le budget cible atteint 14 Gi demandés sur deux disques, hors sauvegardes et supervision. Vérifier l’espace libre réel et le provisionnement sur les agents.
+
+Monter `product-uploads` dans `/app/uploads`, selon le [Dockerfile](../../product-service/Dockerfile). Vérifier l’écriture avec UID/GID 10001. Prévoir une réplique et `Recreate` pour éviter deux écrivains pendant une mise à jour, avec interruption temporaire. Après attribution du volume local, le pod dépend de son agent. Tester l’envoi et la relecture d’une image après recréation du pod. Si l’agent est indisponible, prévoir une restauration depuis une copie hors machine.
+
+Protéger les PVC des suppressions GitOps et vérifier la politique de récupération des PV. Tester sur données dédiées la restauration des sept bases, des fichiers Product, des définitions et messages durables RabbitMQ et du datastore K3s avec son jeton conservé hors Git. Mesurer RPO et RTO. Avant un retour arrière applicatif, vérifier la compatibilité du schéma et des fichiers.
 
 ### CI/CD et GitOps
 
@@ -134,66 +176,50 @@ Prometheus + Grafana (métriques CPU/RAM/pods, erreurs, latence, redémarrages, 
 | Nœud / membre | Hôte | CPU physique | RAM hôte | Stockage libre hôte | VMware | OS invité |
 |---|---|---|---:|---:|---|---|
 | k3s-1 / Mounir | Windows 11 Home | i7-13700H (14 cœurs / 20 threads) | 16 Go | 91,31 Go | 26H1u1 | Ubuntu Server 24.04 LTS |
-| k3s-2 / Malak | Windows 10 | i7-8650U (4 cœurs / 8 threads) | 32 Go | ~142 Go C+D, 28 Go C | 25H2u1 | Ubuntu Server 24.04 LTS |
-| k3s-3 / Hiba | Windows 10 | i7-1165G7 (4 cœurs / 8 threads) | 15,8 Go | 380,39 Go | 25.0.1 build 25219725 | Ubuntu Server 24.04 LTS prévu |
+| k3s-2 / Hiba | Windows 10 | i7-1165G7 (4 cœurs / 8 threads) | 15,8 Go | 380,39 Go | 25.0.1 build 25219725 | Ubuntu Server 24.04 LTS prévu |
+| k3s-3 / Malak | Windows 10 | i7-8650U (4 cœurs / 8 threads) | 32 Go | ~142 Go C+D, 28 Go C | 25H2u1 | Ubuntu Server 24.04 LTS |
 
 | VM | Rôle | vCPU | RAM | Disque virtuel |
 |---|---|---:|---:|---:|
 | k3s-1 | Server, données | 4 | 8 Go | 50 Go |
-| k3s-2 | Agent, edge/observabilité proposée | 4 | 8 Go | 50 Go |
-| k3s-3 | Agent, applications/GitOps proposé | 4 | 8 Go | 60 Go |
+| k3s-2 | Agent de Hiba | 4 | 8 Go | 60 Go |
+| k3s-3 | Agent de Malak | 4 | 8 Go | 50 Go |
 | Total brut | 3 VM distinctes | 12 | 24 Go | 160 Go |
 
 Unités Go telles que communiquées ; vérifier capacité réelle en Gio, allocatable Kubernetes et espace libre de chaque VM. NAT VMware + Tailscale dans chaque VM. Malak : placer la VM sur D: si espace suffisant. Hiba : éviter Docker Desktop complet en parallèle avec la VM 8 Go. Windows 10 : vérifier couverture de mises à jour de sécurité. La configuration Hiba reste prévue, pas une VM testée.
 
-### 5.2 Mesures et propositions de ressources
+### 5.2 Budget de la cible K3s
 
-Voir [rapport détaillé et CSV originaux](../benchmarks/benchmark-report.md). Sur l'ancienne version uniquement, les 14 composants ont démarré et les sept clients Eureka sont UP. Mesures le 9 décembre 2026 (84 relevés, six par composant, environ 65 s). RAM moyenne cumulée 3 194,36 Mio ; maximum simultané 3 201,19 Mio. Les valeurs ci-dessous sont initiales, à ajuster sous charge et sur K3s.
+Les [84 relevés historiques](../benchmarks/benchmark-report.md) couvrent 14 conteneurs au repos. Leur maximum cumulé simultané était de 3 201,19 Mio. Aucun relevé ne valide la cible ci-dessous. Hypothèse de calcul pour SCRUM-59 • une réplique par application, hors pods temporaires, OPS, système et surcharge du cluster.
 
-| Service | RAM moyenne (Mio) | RAM max (Mio) | CPU moyen (%) | CPU max (%) | Spring startup (s) | Request RAM | Limit RAM | Request CPU | Limit CPU |
-|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| api-gateway | 242,93 | 243,10 | 0,32 | 0,44 | 4,302 | 384Mi | 768Mi | 100m | 1000m |
-| auth-service | 384,65 | 384,90 | 0,28 | 0,39 | 9,334 | 512Mi | 1024Mi | 100m | 1000m |
-| eureka-server | 419,55 | 420,40 | 0,25 | 0,34 | 5,212 | 512Mi | 768Mi | 100m | 1000m |
-| notification-service | 274,65 | 276,30 | 0,37 | 0,48 | 6,514 | 384Mi | 768Mi | 100m | 1000m |
-| offer-service | 373,82 | 378,90 | 0,26 | 0,33 | 9,12 | 512Mi | 1024Mi | 100m | 1000m |
-| postgres-auth | 51,37 | 51,82 | 1,09 | 6,06 | — | 128Mi | 512Mi | 100m | 1000m |
-| postgres-offers | 54,19 | 54,61 | 0,07 | 0,43 | — | 128Mi | 512Mi | 100m | 1000m |
-| postgres-products | 55,23 | 55,60 | 2,26 | 6,86 | — | 128Mi | 512Mi | 100m | 1000m |
-| postgres-reservations | 55,30 | 55,74 | 1,20 | 6,82 | — | 128Mi | 512Mi | 100m | 1000m |
-| postgres-users | 52,33 | 52,65 | 1,14 | 6,45 | — | 128Mi | 512Mi | 100m | 1000m |
-| product-service | 393,43 | 393,90 | 0,24 | 0,31 | 9,386 | 512Mi | 1024Mi | 100m | 1000m |
-| rabbitmq | 168,05 | 169,00 | 35,93 | 213,44 | — | 256Mi | 1024Mi | 250m | 3000m |
-| reservation-service | 303,32 | 303,50 | 0,33 | 0,40 | 8,167 | 384Mi | 768Mi | 100m | 1000m |
-| user-service | 365,55 | 366,10 | 0,34 | 0,40 | 9,269 | 512Mi | 1024Mi | 100m | 1000m |
+| Groupe | Nombre | RAM demandée / limite par pod | CPU demandé / limite par pod |
+|---|---:|---:|---:|
+| Eureka | 1 | 512 / 768 Mi | 100 / 1 000 m |
+| Gateway, Notification, Reservation | 3 | 384 / 768 Mi | 100 / 1 000 m |
+| Auth, User, Offer, Product, Payment, Delivery | 6 | 512 / 1 024 Mi | 100 / 1 000 m |
+| React | 1 | 64 / 128 Mi | 50 / 250 m |
+| PostgreSQL et RabbitMQ, valeurs déclarées | 2 | 256 / 1 024 Mi | 100 m / limite CPU non définie |
 
-Total historique proposé : requests RAM 4,5 Gio, limits RAM 10,5 Gio ; requests CPU 1,55 vCPU, limits CPU 16 vCPU. Pour le périmètre actuel, réutilisation provisoire des valeurs historiques pour les 14 composants existants (versions modifiées, à remesurer) et ajouts **non mesurés** :
+Les 11 applications totalisent **4 800 Mi et 1 050 mCPU demandés** avec des limites cumulées de 9 344 Mi et 10 250 mCPU. Avec les deux StatefulSets, les demandes passent à **5 312 Mi et 1 250 mCPU**. Les limites mémoire cumulées atteignent 11 392 Mi. Aucun plafond CPU global ne se déduit de ces manifests.
 
-| Nouveau composant | Request RAM | Limit RAM | Request CPU | Limit CPU |
-|---|---:|---:|---:|---:|
-| payment-service | 512Mi | 1024Mi | 100m | 1000m |
-| delivery-service | 512Mi | 1024Mi | 100m | 1000m |
-| postgres-payments | 128Mi | 512Mi | 100m | 1000m |
-| postgres-deliveries | 128Mi | 512Mi | 100m | 1000m |
+### 5.3 Placement et capacité
 
-Total prévisionnel des 18 composants : requests RAM **5,75 Gio**, limits RAM **13,5 Gio** ; requests CPU **1,95 vCPU**, limits CPU **20 vCPU** (surallocation). Les limits ne constituent pas un budget garanti. Prévoir JVM heap/hors heap, vérifier GC et throttling ; une seule réplique initiale. PostgreSQL et RabbitMQ : 8 PVC de 2 Gio proposés (16 Gio sur le server), plus un PVC product-uploads de 2 Gio initialement proposé sur un agent (18 Gio applicatifs au total, hors monitoring), avec croissance et place disponible surveillées ; sauvegardes hors VM non comprises.
+Sur le serveur, réserver les 512 Mi et 200 mCPU des données en plus de K3s, de Cilium, du système et du Job temporaire. Sur les deux agents, vérifier les 4 800 Mi et 1 050 mCPU applicatifs par rapport aux ressources allouables après prise en compte des outils OPS. Prévoir au moins la place d’une réplique supplémentaire du service mis à jour si le déploiement utilise un surge de 1. Vérifier séparément chaque agent, notamment celui qui porte les fichiers Product.
 
-### 5.3 Budget initial par nœud (hypothèse, non mesuré)
+### 5.4 Vérifications avant déploiement
 
-Les groupes ci-dessous servent à vérifier un placement possible, pas à imposer tous les microservices à un agent. Les valeurs sont en Gio de budget de planification ; 8 Gio par VM supposés pour cette simulation, à vérifier.
+Depuis un poste OPS disposant du contexte de test et des droits de lecture appropriés, effectuer ces contrôles avec Mounir.
 
-| Nœud | Backend requests | OS/K3s/Cilium | Autres composants estimés | Total planifié | Marge brute |
-|---|---:|---:|---|---:|---:|
-| k3s-1 | 1,125 (7 PG + RabbitMQ) | 1,5 | — | 2,625 | 5,375 |
-| k3s-2 | 1 (Auth + Payment) | 1,5 | Monitoring 3 + WAF/Ingress/Frontend 1,5 | 7 | 1 |
-| k3s-3 | 3,625 (Eureka, User, Offer, Product, Reservation, Notification, Gateway, Delivery) | 1,5 | Argo CD 1,5 | 6,625 | 1,375 |
-| Total | 5,75 | 4,5 | 6 | 16,25 | 7,75 |
+```sh
+kubectl config current-context
+kubectl get nodes -L foodrescue/role
+kubectl get namespace foodrescue-app foodrescue-infra monitoring
+kubectl get storageclass local-path
+kubectl -n foodrescue-infra get statefulset,job,svc,pvc
+kubectl get ingressclass
+```
 
-La marge brute des agents reste modeste dans ce scénario ; contrôler allocatable avant placement, déplacer des applications ou l'observabilité, ou augmenter sa RAM à 12 Gio si nécessaire (hôte Malak 32 Go), après accord. Les requests et limites des composants OPS ne sont pas encore mesurées. Ne pas promettre que tous les composants peuvent atteindre simultanément leur limit. Les disques locaux ne sont pas mutualisés.
-
-### 5.4 Validation à poursuivre
-
-Le benchmark historique permet de proposer une première enveloppe, mais ne valide pas les 18 composants actuels. Refaire le benchmark isolé sur le commit officiel, avec images correspondant à ce SHA, deux nouvelles bases et Stripe en mode test sans opérations réelles ; vérifier le démarrage des 18 conteneurs, les neuf clients Eureka attendus et les parcours métier. Mesures sous charge et POC K3s à effectuer dans les tickets d'implémentation : endpoints métier, taux de requêtes, latence, erreurs, ressources par nœud, RabbitMQ (pic isolé à 213,44 %), stockage, pertes réseau et restauration. Frontend, WAF et outils OPS absents du benchmark ; leurs budgets restent estimés. Aucune garantie de performance/HA. Mesurer avant de fixer la configuration finale des workloads.
+Attendre trois nœuds Ready avec les rôles prévus, deux StatefulSets disponibles, leurs PVC liés et le Job `postgres-init-databases` terminé. Vérifier la classe Ingress avant l’entrée HTTPS. Après création du PVC applicatif et planification de Product, contrôler `kubectl -n foodrescue-app get pvc product-uploads`. Tester DNS, neuf inscriptions Eureka, appels métier, persistance et consommation sous charge. Consigner les résultats avec les digests des images. Stripe reste en mode test.
 
 ## 6. Limites et risques
 
@@ -202,11 +228,12 @@ Le benchmark historique permet de proposer une première enveloppe, mais ne vali
 | Server unique hors ligne | Plus d'API/scheduling/convergence ; BDD et broker indisponibles | Sauvegardes hors machine ; restauration testée ; pas de revendication HA |
 | Agent hors ligne | Pods affectés ; réallocation des stateless possible si control plane, capacité et tolérances OK | Répartir replicas compatibles ; tester perte de nœud ; pas de garantie zéro interruption |
 | PC en veille, VPN/DERP/WAN instable, MTU | Latence, services injoignables | Tests prolongés, désactiver veille pendant lab, repli réseau local |
-| PVC local sur server | Pas de bascule automatique des données | Backups et restauration, évolution vers stockage répliqué si moyens |
+| Instance PostgreSQL commune | Les sept bases partagent les ressources et les interruptions | Surveiller connexions et saturation, sauvegarder et tester la restauration par base |
+| Volumes locaux du serveur ou de Product | Indisponibilité si le nœud porteur est perdu | Copies hors machine et restauration vérifiée |
 | WAF/entrée unique | Service inaccessible si nœud edge perdu | Procédure de redémarrage/réaffectation ; future redondance |
 | Partner absent / URL locale (port Payment 8086) | Fonctionnalités potentiellement cassées | Arbitrage avec développeurs et tests |
 | Stripe / webhook privé | Confirmation de paiement ou livraison indisponible | Mode test, signature, idempotence, stratégie d'accès WAF et URL de retour |
-| Benchmark antérieur à Payment/Delivery | Sous-dimensionnement possible | Remesurer les 18 composants et les budgets par nœud avant de figer les manifests |
+| Benchmark antérieur à Payment/Delivery | Sous-dimensionnement possible | Mesurer les 13 charges cibles et les outils OPS sur K3s |
 | Secrets ou contrôle d'accès insuffisants | Fuite ou accès non autorisé | SCRUM-36/63, rotation, tests IAM/CSRF, pas d'exposition prématurée |
 | latest / couverture partielle des gates | Release non reproductible ou vulnérable | CI bloquante, digests, PR GitOps |
 | Ressources insuffisantes | OOM, contention, logs saturés | Mesurer, requests/limits, rétention courte, déploiement progressif |
@@ -220,25 +247,25 @@ Structure documentaire du livrable et structure d’implémentation proposée :
 - `docs/adr/ADR-001-deployment-strategy.md` : présent ADR.
 - `docs/benchmarks/benchmark-report.md` et quatre CSV : mesures et hypothèses ; résultats sans secrets.
 - `docs/architecture/` : trois diagrammes Mermaid de référence.
-- `deploy/k8s/bootstrap/` : configuration K3s/Cilium et procédure Argo CD (Mounir/Hiba).
-- `deploy/k8s/namespaces/`, `deploy/k8s/data/` : namespaces, PostgreSQL/RabbitMQ, PVC (Mounir).
+- `infra/k3s/`, `infra/cilium/`, `infra/scripts/` et `docs/ops/` regroupent la configuration du cluster et les procédures de Mounir.
+- `deploy/k8s/namespaces.yaml` et `deploy/k8s/infra/` définissent les namespaces, les données et leurs PVC.
 - `deploy/k8s/apps/`, `deploy/k8s/argocd/` : manifests, applications, images (Hiba).
 - `deploy/k8s/security/network-policies/`, `deploy/k8s/edge/` : WAF, ingress, policies (Malak avec Hiba).
 - `deploy/k8s/monitoring/` : monitoring (Mounir).
 - `.github/workflows/ci.yml`, Dockerfile frontend : coordination développeurs et OPS.
 
-Dépendances Jira : SCRUM-34 bloque 35 (Mounir), 36 (Malak), 37 (Hiba). 72 et 73 (Mounir) couvrent réseau/Cilium ; 58 (Malak) WAF ; 60 (Hiba) Argo CD ; 63 (Malak) IAM ; 38/75 (Mounir) observabilité. Le single-node de SCRUM-35 correspond uniquement au bootstrap. Confirmer cette lecture avec l'équipe, sans modification Jira automatique.
+Dépendances Jira : SCRUM-34 fournit la décision de départ pour 35 (Mounir), 36 (Malak), 37 (Hiba). 72 et 73 (Mounir) couvrent réseau/Cilium ; 58 (Malak) WAF ; 60 (Hiba) Argo CD ; 63 (Malak) IAM ; 38/75 (Mounir) observabilité. Le single-node de SCRUM-35 correspond uniquement au bootstrap. Confirmer cette lecture avec l'équipe, sans modification Jira automatique.
 
 Critères d'acceptation SCRUM-34 :
 - [x] Comparaison documentée.
 - [x] Architecture proposée et argumentée.
 - [x] Prérequis et risques identifiés.
 - [x] Inventaire matériel et benchmark historique annexés ; dimensionnement actualisé estimatif proposé.
-- [ ] Confirmer l'inventaire actualisé et les nouvelles estimations avec OPS ; programmer le benchmark des 18 composants.
+- [ ] Mesurer les 13 charges de la cible K3s et valider les budgets avec OPS.
 - [ ] Valider les choix et critères réseau Cilium/Tailscale, WAF et accès HTTPS privé ; tests de mise en œuvre suivis dans 58/72/73.
-- [ ] Valider la conservation initiale d’Eureka et accepter le risque Partner à clarifier avec les développeurs avant validation fonctionnelle.
+- [ ] Vérifier les neuf clients Eureka et clarifier Partner avec les développeurs.
 - [x] Validation collective de la stratégie initiale confirmée par Hiba le 9 décembre 2026.
-- [ ] Revue des changements de périmètre et merge dans le dépôt officiel avant clôture Jira. Aucune validation supplémentaire du professeur n'est présumée.
+- [x] Fusion de la PR initiale #1. La présente révision reste à relire.
 
 Preuves d'implémentation ultérieures : trois nœuds Ready, tests DNS/pod inter-nœuds et policies/Hubble, PVC et restauration, login/MFA et fonctions métier via WAF, refus et absence de bypass, GitOps sync/revert, monitoring et alertes. Ne pas fermer SCRUM-34 avant validation documentée de la stratégie et revue/merge du livrable selon le workflow de l’équipe. Aucun ticket n’a été modifié.
 
@@ -250,6 +277,8 @@ Preuves d'implémentation ultérieures : trois nœuds Ready, tests DNS/pod inter
 - [ModSecurity CRS images](https://github.com/coreruleset/modsecurity-crs-docker), [Coraza connecteurs](https://www.coraza.io/connectors/)
 - [Argo CD auto-sync](https://argo-cd.readthedocs.io/en/latest/user-guide/auto_sync/), [Grafana Alloy](https://grafana.com/docs/alloy/latest/collect/logs-in-kubernetes/)
 
-## Actualisation du 12 décembre 2026 — revalidation statique
+## Historique de la décision
 
-Référence main : `afae56f9f41fcff7cc737f20ce08227e55330b2a`. Inventaire Compose confirmé : 18 composants, frontend hors Compose, deux composants de monitoring séparés. Les 16 commits intégrés modifient notamment Dockerfiles, configurations, sécurité et frontend ; aucune modification de topologie nécessaire identifiée. Les estimations CPU/RAM restent provisoires : remesurer les 18 composants et le frontend, vérifier les droits des volumes et les probes sur les nouvelles images. Tester upload et lecture d’images via WAF (taille, autorisation, persistance), CORS, cookies, rate limiting derrière proxy et restauration. Le PVC uploads est un ajout proposé, non testé. Les mesures historiques restent inchangées. Validation statique seulement ; CI du nouveau SHA, revue OPS et tests réels restent nécessaires.
+- 9 décembre 2026 — Choix collectif de K3s sur trois VM et maintien initial d’Eureka.
+- 12 décembre 2026 — Intégration de Payment et Delivery dans l’inventaire Compose. Les données du benchmark sont conservées.
+- 16 décembre 2026 — Attribution des agents confirmée, mutualisation PostgreSQL alignée sur SCRUM-62, mise à jour du DNS, des labels et des budgets. Le PVC Product est prévu dans SCRUM-59. Cette révision ne constitue pas une preuve de déploiement.

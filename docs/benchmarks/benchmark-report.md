@@ -50,12 +50,14 @@ Premier démarrage Reservation : exit 1, OOMKilled false, connexion PostgreSQL e
 
 ## Stockage (observations antérieures communiquées dans la conversation)
 
-Huit images Java : somme des tailles affichées 4 306 MB (4,306 GB décimaux), somme du contenu 1 300 MB ; couches partagées, donc pas une mesure de l'espace disque unique. PostgreSQL 642 MB et RabbitMQ 392 MB affichés précédemment. Six volumes existants avant benchmark : environ 238,5 MB ; pas une mesure de croissance sous charge. Docker global (autres projets inclus) : images 33,11 GB, cache build 24,17 GB ; ne pas attribuer au projet. PVC initial proposé 2 Gio chacun (12 Gio au total sur server), réviser selon croissance et sauvegardes. Aucun nettoyage global Docker requis.
+Huit images Java : somme des tailles affichées 4 306 MB (4,306 GB décimaux), somme du contenu 1 300 MB ; couches partagées, donc pas une mesure de l'espace disque unique. PostgreSQL 642 MB et RabbitMQ 392 MB affichés précédemment. Six volumes existants avant benchmark : environ 238,5 MB ; pas une mesure de croissance sous charge. Docker global (autres projets inclus) : images 33,11 GB, cache build 24,17 GB ; ne pas attribuer au projet. Les volumes Docker mesurés ne dimensionnent pas les PVC K3s. Aucun nettoyage global Docker requis.
 
 ## Limites et suite
 
 Mesures au repos, sur un seul moteur Docker, sans frontend ni K3s/Cilium/WAF/Argo CD/monitoring. Pas de test métier, débit, latence, pannes ni pic de démarrage mesuré. Ces résultats suffisent comme base de dimensionnement initial proposée ; les tests sous charge, réseau distribué et récupération relèvent de la validation d'implémentation, sous réserve d'accord de l'équipe sur le périmètre SCRUM-34. Conserver les quatre CSV originaux ci-joints sans secrets. Les versions/digests exacts des images d'infrastructure et la configuration de charge devront être consignés lors des tests suivants.
 
-## Estimation actualisée (non mesurée)
+## Utilisation des mesures pour K3s • révision du 16 décembre 2026
 
-Ajouter provisoirement deux services Java à 512Mi/1024Mi et deux PostgreSQL à 128Mi/512Mi (request/limit RAM), 100m/1000m CPU chacun. Total prévisionnel : 5,75 Gio requests RAM, 13,5 Gio limits RAM ; 1,95/20 vCPU requests/limits. Huit PVC de 2 Gio (16 Gio sur k3s-1). Refaire les mesures sur les 18 composants officiels, sans secrets ni transactions Stripe réels, puis vérifier capacité et placement par VM. Voir ADR pour les budgets et limites.
+Conserver les tableaux et les CSV comme référence historique. Les 18 composants de Compose incluent sept instances PostgreSQL. La cible K3s regroupe leurs sept bases dans une seule instance. Il faut remesurer la consommation des 13 charges, frontend inclus, ainsi que les outils OPS.
+
+Les manifests SCRUM-62 demandent 10 Gi pour PostgreSQL et 2 Gi pour RabbitMQ sur le serveur. SCRUM-59 prévoit 2 Gi supplémentaires pour les fichiers Product sur un agent. Ces capacités ne correspondent pas à une consommation mesurée. Les budgets CPU et mémoire de référence figurent dans [l’ADR](../adr/ADR-001-deployment-strategy.md).

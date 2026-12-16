@@ -6,16 +6,16 @@ La base regroupe les dix applications Java, le frontend et le PVC Product. Le do
 
 ## Vérification locale
 
-Depuis ce dossier en Bash avec Node.js, npm et kubectl, installer la dépendance de vérification hors du dépôt. La première commande Node analyse les sources. La seconde vérifie les objets produits par Kustomize.
+Depuis la racine du dépôt en Bash avec Node.js, npm et kubectl, installer la dépendance de vérification hors du dépôt. La première commande Node analyse les sources. La seconde vérifie les objets produits par Kustomize.
 
 ```sh
 set -e
 work=$(mktemp -d)
 npm install --prefix "$work" --ignore-scripts --no-audit --no-fund js-yaml@4.3.2
 export NODE_PATH="$work/node_modules"
-node check-review.cjs
-kubectl kustomize review > "$work/review.yaml"
-node check-review.cjs "$work/review.yaml"
+node infra/scripts/check-review.cjs
+kubectl kustomize deploy/k8s/apps/review > "$work/review.yaml"
+node infra/scripts/check-review.cjs "$work/review.yaml"
 ```
 
 Résultat attendu • 34 objets dans `foodrescue-app` avec 11 Deployments, 11 Services ClusterIP, 10 ConfigMaps, un PVC et un Ingress. Les vérifications locales ne démontrent pas le démarrage ni la connectivité.
@@ -24,19 +24,20 @@ Résultat attendu • 34 objets dans `foodrescue-app` avec 11 Deployments, 11 Se
 
 Créer hors Git un Secret `<service>-runtime` dans `foodrescue-app` pour chacun des huit services ci-dessous. Les noms des clés sont identiques aux variables injectées. Chaque service reçoit les seules clés dont il a besoin.
 
-- **DB** regroupe `SPRING_DATASOURCE_PASSWORD` et `JWT_SECRET`. Le rôle et la base sont dans la ConfigMap du service. Utiliser le mot de passe de son rôle dédié et une configuration JWT compatible entre services.
-- **AMQP** regroupe `SPRING_RABBITMQ_USERNAME` et `SPRING_RABBITMQ_PASSWORD`.
+- **DB** utilise `SPRING_DATASOURCE_PASSWORD` pour le rôle PostgreSQL dédié au service. La ConfigMap indique le rôle et la base.
+- **JWT** utilise `JWT_SECRET` pour les services qui signent ou vérifient les jetons. Coordonner la rotation entre ces services.
+- **AMQP** regroupe `SPRING_RABBITMQ_USERNAME` et `SPRING_RABBITMQ_PASSWORD`. Prévoir un compte applicatif aux droits limités.
 
 | Secret | Groupes | Autres clés |
 |---|---|---|
-| auth-service-runtime | DB | — |
-| offer-service-runtime | DB | — |
-| product-service-runtime | DB | — |
-| delivery-service-runtime | DB, AMQP | — |
-| user-service-runtime | DB, AMQP | — |
-| reservation-service-runtime | DB, AMQP | MAIL_USERNAME |
+| auth-service-runtime | DB, JWT | — |
+| offer-service-runtime | DB, JWT | — |
+| product-service-runtime | DB, JWT | — |
+| delivery-service-runtime | DB, JWT, AMQP | — |
+| user-service-runtime | DB, JWT, AMQP | — |
+| reservation-service-runtime | DB, JWT, AMQP | MAIL_USERNAME |
 | notification-service-runtime | AMQP | MAIL_USERNAME, MAIL_PASSWORD |
-| payment-service-runtime | DB, AMQP | STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET, STRIPE_PUBLISHABLE_KEY |
+| payment-service-runtime | DB, JWT, AMQP | STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET, STRIPE_PUBLISHABLE_KEY |
 
 ## Avant la recette sur K3s
 

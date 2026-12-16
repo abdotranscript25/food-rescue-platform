@@ -13,7 +13,7 @@ function collect(dir) {
   })
 }
 const rendered = process.argv[2]
-const docs = rendered ? yaml.loadAll(read(rendered)) : collect(path.join(__dirname,'review'))
+const docs = rendered ? yaml.loadAll(read(rendered)) : collect(path.resolve(__dirname, '../../deploy/k8s/apps/review'))
 const index = new Map()
 for (const d of docs) {
   if(rendered) assert.equal(d.metadata.namespace,'foodrescue-app')

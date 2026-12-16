@@ -1,0 +1,21 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: foodrescue-app
+resources:
+  - eureka-server.yaml
+  - api-gateway.yaml
+  - offer-service.yaml
+  - reservation-service.yaml
+  - auth-service.yaml
+  - user-service.yaml
+  - notification-service.yaml
+  - product-uploads-pvc.yaml
+  - product-service.yaml
+  - payment-service.yaml
+  - delivery-service.yaml
+  - frontend.yaml
+labels:
+  -
+    pairs:
+      app.kubernetes.io/part-of: foodrescue
+    includeTemplates: true

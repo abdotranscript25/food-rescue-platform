@@ -1,0 +1,127 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: offer-service
+  labels:
+    app.kubernetes.io/name: offer-service
+data:
+  EUREKA_CLIENT_SERVICEURL_DEFAULTZONE: "http://eureka-server:8761/eureka/"
+  EUREKA_INSTANCE_PREFER_IP_ADDRESS: "true"
+  MANAGEMENT_ENDPOINT_HEALTH_PROBES_ENABLED: "true"
+  SPRING_DATASOURCE_URL: "jdbc:postgresql://postgres.foodrescue-infra.svc.cluster.local:5432/foodrescue_offers"
+  SPRING_DATASOURCE_USERNAME: svc_offers
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: offer-service
+  labels:
+    app.kubernetes.io/name: offer-service
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: offer-service
+  ports:
+    -
+      name: http
+      port: 8081
+      targetPort: http
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: offer-service
+  labels:
+    app.kubernetes.io/name: offer-service
+spec:
+  replicas: 0
+  revisionHistoryLimit: 3
+  minReadySeconds: 10
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: offer-service
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: offer-service
+    spec:
+      automountServiceAccountToken: false
+      nodeSelector:
+        foodrescue/role: app
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        -
+          name: offer-service
+          image: "registry.invalid/offer-service:review-only"
+          ports:
+            -
+              name: http
+              containerPort: 8081
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          resources:
+            requests:
+              cpu: 100m
+              memory: 512Mi
+            limits:
+              cpu: 1000m
+              memory: 1024Mi
+          startupProbe:
+            tcpSocket:
+              port: http
+            timeoutSeconds: 2
+            failureThreshold: 36
+            periodSeconds: 5
+          readinessProbe:
+            tcpSocket:
+              port: http
+            timeoutSeconds: 2
+            failureThreshold: 3
+            periodSeconds: 5
+          livenessProbe:
+            tcpSocket:
+              port: http
+            timeoutSeconds: 2
+            failureThreshold: 3
+            periodSeconds: 15
+          volumeMounts:
+            -
+              name: tmp
+              mountPath: /tmp
+          envFrom:
+            -
+              configMapRef:
+                name: offer-service
+          env:
+            -
+              name: SPRING_DATASOURCE_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: offer-service-runtime
+                  key: SPRING_DATASOURCE_PASSWORD
+            -
+              name: JWT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: offer-service-runtime
+                  key: JWT_SECRET
+      volumes:
+        -
+          name: tmp
+          emptyDir:
+            sizeLimit: 128Mi

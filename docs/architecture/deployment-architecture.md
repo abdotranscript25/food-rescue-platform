@@ -1,38 +1,37 @@
-# Deployment architecture
+# Déploiement de Food Rescue sur K3s
 
-Schéma cible proposé, non déployé. Voir ADR pour les contraintes et limites.
+Cible du 16 décembre 2026 • 10 applications Java, React et deux StatefulSets. Les outils OPS et le Job d’initialisation sont hors décompte. Ce schéma décrit les responsabilités et les contraintes de placement.
 
 ```mermaid
 flowchart TD
- U[Utilisateur autorisé] -->|HTTPS privé| W[WAF CRS]
- subgraph C[Cluster K3s - Cilium]
- subgraph N1[k3s-1 Mounir Server]
- K[Control plane SQLite]
- D[7 PostgreSQL - PVC locaux]
- R[RabbitMQ - PVC local]
+ subgraph AG["k3s-2 Hiba et k3s-3 Malak · foodrescue/role=app"]
+   subgraph APP["foodrescue-app"]
+     F[React]
+     G[Gateway]
+     E[Eureka]
+     M[7 services métier hors Product]
+     P[Product]
+     P --> V["product-uploads · 2 Gi proposés"]
+     G --> M
+     G --> P
+     G --> E
+     M --> E
+     P --> E
+   end
  end
- subgraph N2[k3s-2 Malak Agent - placement indicatif]
- W --> T[Traefik interne]
- T --> F[Frontend]
- M[Monitoring]
- A[Auth / Payment]
+ subgraph S["k3s-1 Mounir · foodrescue/role=infra"]
+   K[Serveur K3s et SQLite]
+   subgraph INF["foodrescue-infra"]
+     D["PostgreSQL · 7 bases · 10 Gi"]
+     R["RabbitMQ · 2 Gi"]
+     J[Job initialisation] --> D
+   end
  end
- subgraph N3[k3s-3 Hiba Agent - placement indicatif]
- G[Gateway]
- E[Eureka]
- B[User / Offer / Product / Reservation / Notification / Delivery]
- CD[Argo CD]
- end
- T --> G
- G --> A
- G --> B
- A --> E
- B --> E
- A --> R
- A --> D
- B --> D
- B --> R
- end
+ M -->|6 services| D
+ P --> D
+ M -->|5 services| R
 ```
 
-Actualisation du 12 décembre : product-service nécessite également un PVC local `product-uploads` monté sur `/app/uploads` sur son agent, avec affinité, sauvegarde et restauration. Les volumes de monitoring sont distincts. Topologie inchangée.
+Le scheduler répartit les applications entre les agents. Le PVC `product-uploads` prévu dans SCRUM-59 appartient à `foodrescue-app` et se monte dans `/app/uploads`. Avec `local-path`, le disque de l’agent porteur doit rester disponible. Les volumes de PostgreSQL et RabbitMQ restent sur le serveur. Une panne de l’instance PostgreSQL touche les sept bases.
+
+Voir les [flux via le WAF](network-architecture.md) et les [budgets de l’ADR](../adr/ADR-001-deployment-strategy.md).

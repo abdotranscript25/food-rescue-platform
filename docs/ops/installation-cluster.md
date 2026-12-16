@@ -94,6 +94,7 @@ sur tout le cluster et ne peut pas être révoqué pour une seule personne. Chaq
 
 ### Créer les accès (sur k3s-1)
 ```bash
+kubectl apply -f deploy/k8s/namespaces.yaml
 kubectl apply -f deploy/k8s/security/rbac/ops-foodrescue-app.yaml
 chmod +x infra/scripts/create-ops-kubeconfig.sh
 ./infra/scripts/create-ops-kubeconfig.sh ops-hiba 720h
@@ -101,6 +102,12 @@ chmod +x infra/scripts/create-ops-kubeconfig.sh
 ```
 Le script crée `~/acces-ops/kubeconfig-<compte>.yaml` (mode 600, hors du dépôt) et affiche les droits obtenus :
 `yes` pour `create deployments` et `get secrets` dans `foodrescue-app` et pour `list nodes`, `no` dans `foodrescue-infra`.
+Il vérifie enfin qu'un pod privilégié est `refusé` dans `foodrescue-app`.
+
+**Prérequis de sécurité** : le namespace `foodrescue-app` applique le niveau Pod Security `restricted`
+(`deploy/k8s/namespaces.yaml`, à appliquer avec `kubectl apply -f deploy/k8s/namespaces.yaml`). Sans lui, le rôle
+`admin` permettrait de créer un pod privilégié ou avec `hostPath` sur k3s-1, d'y lire le kubeconfig administrateur
+et d'obtenir tous les droits sur le cluster.
 
 Transmettre le fichier **en privé** (par exemple `scp` vers la VM de la personne à travers Tailscale).
 

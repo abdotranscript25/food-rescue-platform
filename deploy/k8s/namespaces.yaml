@@ -2,6 +2,9 @@
 #   foodrescue-infra : PostgreSQL, RabbitMQ
 #   foodrescue-app   : microservices et frontend
 #   monitoring       : Prometheus, Grafana, Loki
+# Pod Security « restricted » sur foodrescue-app : aucun pod privilégié, hostPath, hostNetwork ou exécuté en root.
+# Empêche un compte limité à ce namespace (rôle admin, SCRUM-72) de monter le disque d'un nœud pour y lire le
+# kubeconfig administrateur. Les 11 Deployments de deploy/k8s/apps respectent déjà ce niveau.
 apiVersion: v1
 kind: Namespace
 metadata:
@@ -17,6 +20,9 @@ metadata:
   labels:
     app.kubernetes.io/part-of: foodrescue
     foodrescue/tier: app
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/warn: restricted
+    pod-security.kubernetes.io/audit: restricted
 ---
 apiVersion: v1
 kind: Namespace

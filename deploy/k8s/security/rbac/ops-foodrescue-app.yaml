@@ -4,6 +4,11 @@
 # - Droits complets (rôle standard "admin") uniquement dans foodrescue-app : Deployments, Services, ConfigMaps,
 #   Secrets, PVC, Ingress, logs, exec. Aucun droit dans foodrescue-infra, kube-system ou monitoring.
 # - Lecture seule des nœuds, namespaces, StorageClasses et IngressClasses (kubectl get nodes, etc.).
+# - Le rôle admin permet de créer des pods : foodrescue-app applique donc le niveau Pod Security « restricted »
+#   (deploy/k8s/namespaces.yaml). Sans lui, un pod privilégié ou avec hostPath sur k3s-1 donnerait accès au
+#   kubeconfig administrateur, donc à tout le cluster.
+# - Le rôle admin donne aussi la lecture des Secrets de foodrescue-app : voulu, le membre OPS y déploie les
+#   applications et leurs Secrets. Les Secrets de foodrescue-infra restent inaccessibles.
 # Le kubeconfig de chaque compte est généré sur k3s-1 par infra/scripts/create-ops-kubeconfig.sh
 # (jeton à durée limitée, jamais versionné). Révoquer un accès : retirer ses deux bindings ci-dessous et
 # supprimer son compte de service (voir docs/ops/installation-cluster.md, section 3).
@@ -13,6 +18,7 @@ metadata:
   name: foodrescue-access
   labels:
     app.kubernetes.io/part-of: foodrescue
+    pod-security.kubernetes.io/enforce: restricted
 ---
 apiVersion: v1
 kind: ServiceAccount

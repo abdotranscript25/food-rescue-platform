@@ -21,9 +21,9 @@ DOSSIER="${HOME}/acces-ops"
 FICHIER="${DOSSIER}/kubeconfig-${COMPTE}.yaml"
 
 # Adresse de l'API joignable depuis les autres VM : l'IP Tailscale de k3s-1 (incluse dans le certificat via tls-san)
-SERVER_IP="$(tailscale ip -4 | head -n1)"
+SERVER_IP="$(tailscale ip -4 2>/dev/null | head -n1 || true)"
 if [ -z "$SERVER_IP" ]; then
-  echo "Erreur : IP Tailscale introuvable (tailscale status)."
+  echo "Erreur : IP Tailscale introuvable. Vérifier que Tailscale est connecté (tailscale status)."
   exit 1
 fi
 
@@ -62,7 +62,7 @@ EOF
 chmod 600 "$FICHIER"
 unset TOKEN
 
-# Vérification des droits avec le fichier produit (attendu : yes, yes, yes, no, no)
+# Vérification des droits avec le fichier produit (attendu : yes, yes, yes, no, no, puis pod privilégié refusé)
 verifier() {
   local resultat
   resultat="$(kubectl --kubeconfig "$FICHIER" auth can-i "$@" 2>/dev/null || true)"
@@ -74,6 +74,15 @@ verifier get secrets -n "$NS_CIBLE"
 verifier list nodes
 verifier get pods -n foodrescue-infra
 verifier get secrets -n foodrescue-infra
+
+# Pod Security : un pod privilégié doit être refusé dans foodrescue-app (attendu : refusé)
+if kubectl --kubeconfig "$FICHIER" -n "$NS_CIBLE" run test-pod-privilegie --image=busybox:1.36 --restart=Never \
+     --overrides='{"spec":{"containers":[{"name":"t","image":"busybox:1.36","securityContext":{"privileged":true}}]}}' \
+     --dry-run=server >/dev/null 2>&1; then
+  printf '  %-55s %s\n' "pod privilégié dans $NS_CIBLE" "ACCEPTÉ (anormal : appliquer deploy/k8s/namespaces.yaml)"
+else
+  printf '  %-55s %s\n' "pod privilégié dans $NS_CIBLE" "refusé"
+fi
 
 echo
 echo "Kubeconfig créé : ${FICHIER} (valable ${DUREE})"

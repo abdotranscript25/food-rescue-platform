@@ -1,0 +1,59 @@
+# Pod d'administration des sauvegardes (SCRUM-74) : à créer UNIQUEMENT pour consulter les sauvegardes,
+# les restaurer ou les copier hors de la VM, puis à supprimer. Il s'arrête de lui-même au bout de 2 heures.
+#   kubectl apply -f deploy/k8s/infra/postgres/postgres-backup-shell.yaml
+#   kubectl -n foodrescue-infra exec -it postgres-backup-shell -- bash
+#   kubectl -n foodrescue-infra delete pod postgres-backup-shell
+# Procédure : docs/ops/sauvegarde-restauration.md
+apiVersion: v1
+kind: Pod
+metadata:
+  name: postgres-backup-shell
+  namespace: foodrescue-infra
+  labels:
+    app.kubernetes.io/name: postgres-backup
+spec:
+  restartPolicy: Never
+  activeDeadlineSeconds: 7200
+  automountServiceAccountToken: false
+  nodeSelector:
+    foodrescue/role: infra
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 999
+    runAsGroup: 999
+    seccompProfile:
+      type: RuntimeDefault
+  containers:
+    - name: shell
+      image: postgres:16.6
+      command: ["sleep", "7200"]
+      securityContext:
+        allowPrivilegeEscalation: false
+        capabilities:
+          drop:
+            - ALL
+      env:
+        - name: PGHOST
+          value: postgres
+        - name: PGUSER
+          value: postgres
+        - name: PGDATABASE
+          value: postgres
+        - name: PGPASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: postgres-credentials
+              key: POSTGRES_PASSWORD
+      resources:
+        requests:
+          cpu: 50m
+          memory: 64Mi
+        limits:
+          memory: 256Mi
+      volumeMounts:
+        - name: backups
+          mountPath: /backups
+  volumes:
+    - name: backups
+      persistentVolumeClaim:
+        claimName: postgres-backups

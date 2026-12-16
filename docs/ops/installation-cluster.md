@@ -78,5 +78,60 @@ kubectl delete node <noeud>                                        # sur k3s-1
 sudo /usr/local/bin/k3s-agent-uninstall.sh                         # sur l'agent
 ```
 
-## 3. À ne jamais versionner
-Jeton `node-token`, kubeconfig `k3s.yaml`, clés d'authentification Tailscale.
+## 3. Accès kubectl de l'équipe OPS
+
+Le kubeconfig administrateur (`/etc/rancher/k3s/k3s.yaml`) ne se transmet **jamais** : il donne tous les droits
+sur tout le cluster et ne peut pas être révoqué pour une seule personne. Chaque membre OPS reçoit un accès dédié.
+
+| Élément | Valeur |
+|---|---|
+| Fichier | `deploy/k8s/security/rbac/ops-foodrescue-app.yaml` |
+| Comptes | `ops-hiba`, `ops-malak` (comptes de service du namespace `foodrescue-access`, où ils n'ont aucun droit) |
+| Droits | rôle standard `admin` dans `foodrescue-app` uniquement ; lecture seule des nœuds, namespaces, StorageClasses, IngressClasses |
+| Interdit | `foodrescue-infra` (PostgreSQL, RabbitMQ et leurs Secrets), `kube-system`, `monitoring`, modification des nœuds |
+| Authentification | jeton à durée limitée (30 jours par défaut), renouvelable |
+| Adresse de l'API | IP Tailscale de k3s-1, port 6443 (joignable uniquement depuis le tailnet) |
+
+### Créer les accès (sur k3s-1)
+```bash
+kubectl apply -f deploy/k8s/namespaces.yaml
+kubectl apply -f deploy/k8s/security/rbac/ops-foodrescue-app.yaml
+chmod +x infra/scripts/create-ops-kubeconfig.sh
+./infra/scripts/create-ops-kubeconfig.sh ops-hiba 720h
+./infra/scripts/create-ops-kubeconfig.sh ops-malak 720h
+```
+Le script crée `~/acces-ops/kubeconfig-<compte>.yaml` (mode 600, hors du dépôt) et affiche les droits obtenus :
+`yes` pour `create deployments` et `get secrets` dans `foodrescue-app` et pour `list nodes`, `no` dans `foodrescue-infra`.
+Il vérifie enfin qu'un pod privilégié est `refusé` dans `foodrescue-app`.
+
+**Prérequis de sécurité** : le namespace `foodrescue-app` applique le niveau Pod Security `restricted`
+(`deploy/k8s/namespaces.yaml`, à appliquer avec `kubectl apply -f deploy/k8s/namespaces.yaml`). Sans lui, le rôle
+`admin` permettrait de créer un pod privilégié ou avec `hostPath` sur k3s-1, d'y lire le kubeconfig administrateur
+et d'obtenir tous les droits sur le cluster.
+
+Transmettre le fichier **en privé** (par exemple `scp` vers la VM de la personne à travers Tailscale).
+
+### Utiliser l'accès (sur la VM du membre OPS)
+```bash
+mkdir -p ~/.kube
+mv kubeconfig-ops-hiba.yaml ~/.kube/foodrescue-app.yaml
+chmod 600 ~/.kube/foodrescue-app.yaml
+export KUBECONFIG=~/.kube/foodrescue-app.yaml   # à ajouter dans ~/.bashrc pour le garder
+kubectl get nodes
+kubectl get pods                                 # namespace foodrescue-app par défaut
+```
+Sur un agent K3s, `kubectl` est déjà installé (fourni par K3s).
+
+### Renouveler, révoquer
+- **Renouveler** (jeton expiré, erreur `Unauthorized`) : relancer `create-ops-kubeconfig.sh` et retransmettre le fichier.
+- **Révoquer immédiatement** :
+  ```bash
+  kubectl -n foodrescue-app delete rolebinding ops-hiba-admin
+  kubectl delete clusterrolebinding ops-hiba-lecture-cluster
+  kubectl -n foodrescue-access delete serviceaccount ops-hiba
+  ```
+  Supprimer le compte de service invalide tous ses jetons. Retirer aussi ces objets du fichier YAML dans Git
+  (sinon ils seraient recréés à la prochaine application).
+
+## 4. À ne jamais versionner
+Jeton `node-token`, kubeconfig `k3s.yaml`, kubeconfigs des membres OPS (`~/acces-ops/`), clés d'authentification Tailscale.

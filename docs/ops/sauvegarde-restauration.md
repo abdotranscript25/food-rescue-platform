@@ -12,7 +12,7 @@ k3s-1, depuis la racine du dépôt.
 | Rattrapage | si le cluster était éteint à 02:00, la sauvegarde part dans les 6 heures suivantes |
 | Contenu | les 7 bases `foodrescue_*` (`pg_dump`, format custom) + les rôles **sans mot de passe** (`roles.sql`) + `SHA256SUMS` |
 | Stockage | PVC `postgres-backups` (5 Gi, `local-path`, sur k3s-1), un dossier `AAAA-MM-JJ_HHMMSS` par sauvegarde |
-| Conservation | 7 jours (variable `RETENTION_DAYS`) |
+| Conservation | environ 7 jours (variable `RETENTION_DAYS` : un dossier est supprimé lorsqu'il a plus de 7 jours complets, il reste donc présent 7 à 8 jours) |
 | Historique des Jobs | 3 réussis, 3 échoués |
 
 Un dossier n'apparaît sous son nom définitif qu'une fois la sauvegarde complète : un dossier `.en-cours-*`
@@ -21,7 +21,7 @@ correspond à une sauvegarde interrompue (supprimé automatiquement au passage s
 **Secrets** : aucun mot de passe de base n'est écrit dans les sauvegardes. Le mot de passe du super-utilisateur
 est lu dans le Secret `postgres-credentials` au moment de l'exécution. Les sauvegardes contiennent en revanche
 les données métier (dont les empreintes de mots de passe des utilisateurs de l'application) : elles ne doivent
-**jamais** être ajoutées à Git (`backups/` est dans `.gitignore`) ni partagées.
+**jamais** être ajoutées à Git (`backups/`, `sauvegardes-postgres/` et `*.dump` sont dans `.gitignore`) ni partagées.
 
 **Limite** : le volume est sur le même disque que PostgreSQL. Il protège contre une erreur (base supprimée,
 données corrompues) mais pas contre la perte de k3s-1. Copier régulièrement une sauvegarde hors de la VM (section 5).
@@ -52,8 +52,11 @@ Résultat attendu : une ligne `OK : foodrescue_... (taille)` par base, puis `Sau
 
 ### 4.1 Ouvrir le pod d'administration
 
+Ce pod est rangé dans `deploy/tools/`, hors des manifests permanents : il n'est jamais créé par un
+`kubectl apply` sur `deploy/k8s/` ni par Argo CD, seulement à la demande.
+
 ```bash
-kubectl apply -f deploy/k8s/infra/postgres/postgres-backup-shell.yaml
+kubectl apply -f deploy/tools/postgres-backup-shell.yaml
 kubectl -n foodrescue-infra wait --for=condition=Ready pod/postgres-backup-shell --timeout=300s
 kubectl -n foodrescue-infra exec postgres-backup-shell -- ls -1 /backups
 ```

@@ -1,6 +1,6 @@
 # Pod d'administration des sauvegardes (SCRUM-74) : à créer UNIQUEMENT pour consulter les sauvegardes,
 # les restaurer ou les copier hors de la VM, puis à supprimer. Il s'arrête de lui-même au bout de 2 heures.
-#   kubectl apply -f deploy/k8s/infra/postgres/postgres-backup-shell.yaml
+#   kubectl apply -f deploy/tools/postgres-backup-shell.yaml
 #   kubectl -n foodrescue-infra exec -it postgres-backup-shell -- bash
 #   kubectl -n foodrescue-infra delete pod postgres-backup-shell
 # Procédure : docs/ops/sauvegarde-restauration.md

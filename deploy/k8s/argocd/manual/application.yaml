@@ -1,0 +1,17 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: foodrescue-app
+  namespace: argocd
+spec:
+  project: foodrescue-app
+  source:
+    repoURL: https://github.com/abdotranscript25/food-rescue-platform.git
+    targetRevision: main
+    path: deploy/k8s/apps/recette
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: foodrescue-app
+  syncPolicy:
+    syncOptions:
+      - FailOnSharedResource=true

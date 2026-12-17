@@ -1,0 +1,17 @@
+# Cluster de destination « in-cluster » limité au namespace foodrescue-app (SCRUM-77).
+# Ne contient aucune donnée secrète : sans jeton, Argo CD utilise le ServiceAccount de son propre pod,
+# dont les droits sont définis dans deploy/k8s/security/rbac/argocd-foodrescue-app.yaml.
+# clusterResources "false" : Argo CD ignore toutes les ressources à l'échelle du cluster.
+apiVersion: v1
+kind: Secret
+metadata:
+  name: cluster-in-cluster
+  labels:
+    argocd.argoproj.io/secret-type: cluster
+type: Opaque
+stringData:
+  name: in-cluster
+  server: https://kubernetes.default.svc
+  namespaces: foodrescue-app
+  clusterResources: "false"
+  config: '{"tlsClientConfig":{"insecure":false}}'

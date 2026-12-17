@@ -1,0 +1,96 @@
+# Installation d'Argo CD v3.6.7 en mode namespace (SCRUM-77)
+#
+# Choix de sécurité :
+# - namespace-install.yaml au lieu de install.yaml : aucun ClusterRole. install.yaml donne au contrôleur
+#   les droits « * » sur tout le cluster (équivalent cluster-admin). Ici, ses seuls droits hors du namespace
+#   argocd sont ceux de deploy/k8s/security/rbac/argocd-foodrescue-app.yaml (namespace foodrescue-app).
+# - Manifests épinglés par SHA de commit, images par digest (pas de tag modifiable).
+# - Composants inutilisés arrêtés (0 réplique) : Dex (pas de SSO), notifications, ApplicationSet.
+# - Pods placés sur k3s-1 (foodrescue/role=infra), le nœud de l'administrateur.
+# - Interface non exposée : Service ClusterIP, accès par kubectl port-forward uniquement.
+# - Compte admin désactivé, comptes nominatifs, rôle par défaut vide, exec désactivé, Helm et Jsonnet désactivés.
+#
+# Prérequis : CRD appliquées (infra/argocd/crds). Procédure : docs/ops/installation-argocd.md
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: argocd
+resources:
+  - namespace.yaml
+  - https://raw.githubusercontent.com/argoproj/argo-cd/803c55c4f03d8800ec228b9c24dd302c23df2ec1/manifests/namespace-install.yaml
+  - cluster-in-cluster.yaml
+  - appproject-default.yaml
+
+images:
+  - name: quay.io/argoproj/argocd
+    digest: sha256:a7a33ec4006a976e962585ba7333777e5c065ba92e7860b4d5f8a91f6e826910
+  - name: public.ecr.aws/docker/library/redis
+    digest: sha256:ef216d85ec44f4fdf7c0e6df2d1757a4734ed32fbb278cabd3181b5a27353b79
+  - name: ghcr.io/dexidp/dex
+    digest: sha256:933fcd3f523338c847b88ef84a7145fb2fcb7b9917f08418612afeaaa2001777
+
+replicas:
+  - name: argocd-dex-server
+    count: 0
+  - name: argocd-notifications-controller
+    count: 0
+  - name: argocd-applicationset-controller
+    count: 0
+
+patches:
+  # Placement sur k3s-1 (fusion avec le nodeSelector kubernetes.io/os existant)
+  - target:
+      kind: Deployment
+    patch: |-
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: tous
+      spec:
+        template:
+          spec:
+            nodeSelector:
+              foodrescue/role: infra
+  - target:
+      kind: StatefulSet
+    patch: |-
+      apiVersion: apps/v1
+      kind: StatefulSet
+      metadata:
+        name: tous
+      spec:
+        template:
+          spec:
+            nodeSelector:
+              foodrescue/role: infra
+  # Configuration d'Argo CD (aucun mot de passe ici : les empreintes bcrypt sont posées dans argocd-secret
+  # sur le cluster, voir la procédure)
+  - patch: |-
+      apiVersion: v1
+      kind: ConfigMap
+      metadata:
+        name: argocd-cm
+      data:
+        admin.enabled: "false"
+        accounts.mounir: login
+        accounts.hiba: login
+        users.anonymous.enabled: "false"
+        exec.enabled: "false"
+        statusbadge.enabled: "false"
+        helm.enable: "false"
+        jsonnet.enable: "false"
+        resource.respectRBAC: "normal"
+  # Droits dans Argo CD : rien par défaut ; Mounir administrateur ; Hiba consulte et synchronise
+  # uniquement les applications du projet foodrescue-app
+  - patch: |-
+      apiVersion: v1
+      kind: ConfigMap
+      metadata:
+        name: argocd-rbac-cm
+      data:
+        policy.default: ""
+        policy.csv: |
+          g, mounir, role:admin
+          p, role:deploiement-foodrescue, applications, get, foodrescue-app/*, allow
+          p, role:deploiement-foodrescue, applications, sync, foodrescue-app/*, allow
+          p, role:deploiement-foodrescue, projects, get, foodrescue-app, allow
+          g, hiba, role:deploiement-foodrescue

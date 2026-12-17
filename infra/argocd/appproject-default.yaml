@@ -1,0 +1,11 @@
+# Projet « default » verrouillé (SCRUM-77) : aucune source ni destination autorisée.
+# Toute Application doit passer par un projet explicite (foodrescue-app, deploy/k8s/argocd/project.yaml).
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: default
+spec:
+  sourceRepos: []
+  destinations: []
+  clusterResourceWhitelist: []
+  namespaceResourceWhitelist: []

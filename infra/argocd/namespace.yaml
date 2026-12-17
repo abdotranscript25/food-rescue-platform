@@ -1,0 +1,12 @@
+# Namespace d'Argo CD (SCRUM-77). Pod Security « restricted » : tous les conteneurs d'Argo CD v3.6.7
+# tournent sans root, sans élévation de privilèges, avec drop ALL et seccomp RuntimeDefault.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: argocd
+  labels:
+    app.kubernetes.io/part-of: foodrescue
+    foodrescue/tier: gitops
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/warn: restricted
+    pod-security.kubernetes.io/audit: restricted

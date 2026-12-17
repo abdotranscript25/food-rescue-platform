@@ -1,0 +1,78 @@
+# Droits d'Argo CD dans foodrescue-app (SCRUM-77)
+#
+# Argo CD est installé en mode namespace (infra/argocd) : sans ce fichier, il ne peut rien déployer.
+# - Contrôleur (argocd-application-controller) : applique les objets autorisés par l'AppProject foodrescue-app
+#   (Deployments, Services, ConfigMaps, PVC). Ne peut pas supprimer un PVC (données de product-uploads).
+#   Lecture seule des pods, ReplicaSets, Endpoints et événements pour calculer l'état de santé.
+# - Serveur (argocd-server) : lecture seule, pour afficher l'arbre des ressources dans l'interface.
+# Volontairement absent : Secrets, pods/exec, pods/log, Roles/RoleBindings, ServiceAccounts, tout autre namespace.
+# Escalade possible acceptée : un Deployment fusionné sur main peut monter un Secret de foodrescue-app
+# (c'est le fonctionnement normal des applications) ; Pod Security « restricted » bloque toute sortie vers le nœud.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: argocd-controleur
+  namespace: foodrescue-app
+rules:
+  - apiGroups: ["apps"]
+    resources: ["deployments"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+  - apiGroups: [""]
+    resources: ["services", "configmaps"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+  - apiGroups: [""]
+    resources: ["persistentvolumeclaims"]
+    verbs: ["get", "list", "watch", "create", "update", "patch"]
+  - apiGroups: [""]
+    resources: ["pods", "endpoints", "events"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["apps"]
+    resources: ["replicasets"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["discovery.k8s.io"]
+    resources: ["endpointslices"]
+    verbs: ["get", "list", "watch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: argocd-controleur
+  namespace: foodrescue-app
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: argocd-controleur
+subjects:
+  - kind: ServiceAccount
+    name: argocd-application-controller
+    namespace: argocd
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: argocd-serveur-lecture
+  namespace: foodrescue-app
+rules:
+  - apiGroups: ["apps"]
+    resources: ["deployments", "replicasets"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: [""]
+    resources: ["services", "configmaps", "persistentvolumeclaims", "pods", "endpoints", "events"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["discovery.k8s.io"]
+    resources: ["endpointslices"]
+    verbs: ["get", "list", "watch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: argocd-serveur-lecture
+  namespace: foodrescue-app
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: argocd-serveur-lecture
+subjects:
+  - kind: ServiceAccount
+    name: argocd-server
+    namespace: argocd

@@ -1,0 +1,38 @@
+# Valeurs Helm de Cilium + Hubble (SCRUM-73)
+# Installation : voir docs/ops/installation-cluster.md, section Cilium.
+# L'IP du server (Tailscale de k3s-1) est passée en ligne de commande avec
+#   --set k8sServiceHost=<IP_TAILSCALE_K3S_1>
+# afin de ne pas figer d'IP dans Git.
+
+k8sServicePort: 6443
+
+# Cilium remplace kube-proxy (K3s est lancé avec disable-kube-proxy: true)
+kubeProxyReplacement: true
+
+# Attribution des CIDR de pods par Kubernetes (cluster-cidr de K3s)
+ipam:
+  mode: kubernetes
+
+# Encapsulation VXLAN : le trafic inter-nœuds passe par le tunnel Tailscale
+routingMode: tunnel
+tunnelProtocol: vxlan
+
+operator:
+  replicas: 1
+
+# Hubble : observabilité des flux
+hubble:
+  enabled: true
+  relay:
+    enabled: true
+  ui:
+    enabled: true
+  metrics:
+    enabled:
+      - dns
+      - drop
+      - tcp
+      - flow
+      - port-distribution
+      - icmp
+      - http

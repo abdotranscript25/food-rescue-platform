@@ -1,0 +1,86 @@
+# Test de blocage réseau visible dans Hubble (SCRUM-73)
+# Ce fichier crée un namespace jetable "netpol-test" : un serveur web, un client autorisé
+# et un client refusé. Une CiliumNetworkPolicy n'autorise que le client "autorise".
+#
+# Application :   kubectl apply -f test-blocage-hubble.yaml
+# Nettoyage :     kubectl delete namespace netpol-test
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: netpol-test
+  labels:
+    app.kubernetes.io/part-of: foodrescue-tests
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: serveur
+  namespace: netpol-test
+  labels:
+    app: serveur
+spec:
+  containers:
+    - name: nginx
+      image: nginx:1.27-alpine
+      ports:
+        - containerPort: 80
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: serveur
+  namespace: netpol-test
+spec:
+  selector:
+    app: serveur
+  ports:
+    - port: 80
+      targetPort: 80
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: client-autorise
+  namespace: netpol-test
+  labels:
+    app: client
+    role: autorise
+spec:
+  containers:
+    - name: curl
+      image: curlimages/curl:8.10.1
+      command: ["sleep", "3600"]
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: client-refuse
+  namespace: netpol-test
+  labels:
+    app: client
+    role: refuse
+spec:
+  containers:
+    - name: curl
+      image: curlimages/curl:8.10.1
+      command: ["sleep", "3600"]
+---
+# Seuls les pods role=autorise peuvent joindre le serveur sur le port 80.
+# Tout autre flux entrant vers le serveur est refusé (et visible comme DROPPED dans Hubble).
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: serveur-autorise-seulement
+  namespace: netpol-test
+spec:
+  endpointSelector:
+    matchLabels:
+      app: serveur
+  ingress:
+    - fromEndpoints:
+        - matchLabels:
+            role: autorise
+      toPorts:
+        - ports:
+            - port: "80"
+              protocol: TCP

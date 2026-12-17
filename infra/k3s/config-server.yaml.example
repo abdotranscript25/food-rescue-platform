@@ -1,0 +1,31 @@
+# Modèle de configuration du server K3s (k3s-1)
+# Copié vers /etc/rancher/k3s/config.yaml par infra/scripts/install-server.sh,
+# qui remplace __NODE_IP__ par l'IP Tailscale du nœud (tailscale ip -4).
+# Ne jamais versionner la version finale avec une IP ou un jeton en dur.
+
+node-name: k3s-1
+node-ip: "__NODE_IP__"
+advertise-address: "__NODE_IP__"
+tls-san:
+  - "__NODE_IP__"
+  - "k3s-1"
+
+# Le kubeconfig n'est lisible que par root
+write-kubeconfig-mode: "0600"
+
+# Chiffrement des Secrets Kubernetes dans la base du cluster
+secrets-encryption: true
+
+# Cilium (SCRUM-73) remplace Flannel et gère les NetworkPolicies
+flannel-backend: "none"
+disable-network-policy: true
+# kube-proxy est remplacé par Cilium (kubeProxyReplacement, voir infra/cilium/values.yaml)
+disable-kube-proxy: true
+
+# Traefik désactivé : le choix de l'Ingress dépend du WAF (SCRUM-58)
+disable:
+  - traefik
+
+# Placement : PostgreSQL et RabbitMQ sont fixés sur ce nœud
+node-label:
+  - "foodrescue/role=infra"

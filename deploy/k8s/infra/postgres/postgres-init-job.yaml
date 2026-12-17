@@ -1,0 +1,99 @@
+# Création des 7 bases et des 7 utilisateurs de PostgreSQL (SCRUM-62)
+# À appliquer APRÈS que postgres-0 soit Ready. Le script est idempotent : il peut être relancé sans risque
+# (il ne crée que ce qui manque). Les mots de passe viennent du Secret postgres-credentials.
+# Pour relancer : kubectl -n foodrescue-infra delete job postgres-init-databases, puis kubectl apply -f ce fichier.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: postgres-init-databases
+  namespace: foodrescue-infra
+spec:
+  backoffLimit: 5
+  template:
+    spec:
+      restartPolicy: OnFailure
+      nodeSelector:
+        foodrescue/role: infra
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 999
+        runAsGroup: 999
+      containers:
+        - name: init
+          image: postgres:16.6
+          securityContext:
+            allowPrivilegeEscalation: false
+          env:
+            - name: PGHOST
+              value: postgres
+            - name: PGUSER
+              value: postgres
+            - name: PGDATABASE
+              value: postgres
+            - name: PGPASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: postgres-credentials
+                  key: POSTGRES_PASSWORD
+            - name: PASSWORD_OFFERS
+              valueFrom:
+                secretKeyRef:
+                  name: postgres-credentials
+                  key: PASSWORD_OFFERS
+            - name: PASSWORD_RESERVATIONS
+              valueFrom:
+                secretKeyRef:
+                  name: postgres-credentials
+                  key: PASSWORD_RESERVATIONS
+            - name: PASSWORD_AUTH
+              valueFrom:
+                secretKeyRef:
+                  name: postgres-credentials
+                  key: PASSWORD_AUTH
+            - name: PASSWORD_USERS
+              valueFrom:
+                secretKeyRef:
+                  name: postgres-credentials
+                  key: PASSWORD_USERS
+            - name: PASSWORD_PRODUCTS
+              valueFrom:
+                secretKeyRef:
+                  name: postgres-credentials
+                  key: PASSWORD_PRODUCTS
+            - name: PASSWORD_PAYMENTS
+              valueFrom:
+                secretKeyRef:
+                  name: postgres-credentials
+                  key: PASSWORD_PAYMENTS
+            - name: PASSWORD_DELIVERIES
+              valueFrom:
+                secretKeyRef:
+                  name: postgres-credentials
+                  key: PASSWORD_DELIVERIES
+          command: ["/bin/bash", "-c"]
+          args:
+            - |
+              set -euo pipefail
+
+              until pg_isready -q; do echo "En attente de PostgreSQL..."; sleep 3; done
+
+              create_db() {
+                local db="$1" usr="$2" pwd="$3"
+                psql -v ON_ERROR_STOP=1 -v db="$db" -v usr="$usr" -v pwd="$pwd" <<'EOSQL'
+              SELECT format('CREATE ROLE %I LOGIN PASSWORD %L', :'usr', :'pwd')
+                WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = :'usr') \gexec
+              SELECT format('CREATE DATABASE %I OWNER %I', :'db', :'usr')
+                WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = :'db') \gexec
+              REVOKE ALL ON DATABASE :"db" FROM PUBLIC;
+              EOSQL
+                echo "OK : ${db} / ${usr}"
+              }
+
+              create_db foodrescue_offers        svc_offers        "$PASSWORD_OFFERS"
+              create_db foodrescue_reservations  svc_reservations  "$PASSWORD_RESERVATIONS"
+              create_db foodrescue_auth          svc_auth          "$PASSWORD_AUTH"
+              create_db foodrescue_users         svc_users         "$PASSWORD_USERS"
+              create_db foodrescue_products      svc_products      "$PASSWORD_PRODUCTS"
+              create_db foodrescue_payments      svc_payments      "$PASSWORD_PAYMENTS"
+              create_db foodrescue_deliveries    svc_deliveries    "$PASSWORD_DELIVERIES"
+              echo "Les 7 bases sont prêtes."

@@ -1,0 +1,17 @@
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: foodrescue-app
+  namespace: argocd
+spec:
+  sourceRepos:
+    - https://github.com/abdotranscript25/food-rescue-platform.git
+  destinations:
+    - server: https://kubernetes.default.svc
+      namespace: foodrescue-app
+  clusterResourceWhitelist: []
+  namespaceResourceWhitelist:
+    - {group: apps, kind: Deployment}
+    - {group: "", kind: ConfigMap}
+    - {group: "", kind: Service}
+    - {group: "", kind: PersistentVolumeClaim}

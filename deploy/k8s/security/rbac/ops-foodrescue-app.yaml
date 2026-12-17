@@ -1,0 +1,104 @@
+# Accès kubectl limité pour l'équipe OPS (SCRUM-72)
+# - Chaque membre a un compte de service dans le namespace foodrescue-access, où il n'a AUCUN droit :
+#   il ne peut donc ni modifier son propre compte ni se fabriquer un nouveau jeton.
+# - Droits complets (rôle standard "admin") uniquement dans foodrescue-app : Deployments, Services, ConfigMaps,
+#   Secrets, PVC, Ingress, logs, exec. Aucun droit dans foodrescue-infra, kube-system ou monitoring.
+# - Lecture seule des nœuds, namespaces, StorageClasses et IngressClasses (kubectl get nodes, etc.).
+# - Le rôle admin permet de créer des pods : foodrescue-app applique donc le niveau Pod Security « restricted »
+#   (deploy/k8s/namespaces.yaml). Sans lui, un pod privilégié ou avec hostPath sur k3s-1 donnerait accès au
+#   kubeconfig administrateur, donc à tout le cluster.
+# - Le rôle admin donne aussi la lecture des Secrets de foodrescue-app : voulu, le membre OPS y déploie les
+#   applications et leurs Secrets. Les Secrets de foodrescue-infra restent inaccessibles.
+# Le kubeconfig de chaque compte est généré sur k3s-1 par infra/scripts/create-ops-kubeconfig.sh
+# (jeton à durée limitée, jamais versionné). Révoquer un accès : retirer ses deux bindings ci-dessous et
+# supprimer son compte de service (voir docs/ops/installation-cluster.md, section 3).
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: foodrescue-access
+  labels:
+    app.kubernetes.io/part-of: foodrescue
+    pod-security.kubernetes.io/enforce: restricted
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: ops-hiba
+  namespace: foodrescue-access
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: ops-malak
+  namespace: foodrescue-access
+---
+# Rôle standard "admin" de Kubernetes, appliqué au seul namespace foodrescue-app
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: ops-hiba-admin
+  namespace: foodrescue-app
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: admin
+subjects:
+  - kind: ServiceAccount
+    name: ops-hiba
+    namespace: foodrescue-access
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: ops-malak-admin
+  namespace: foodrescue-app
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: admin
+subjects:
+  - kind: ServiceAccount
+    name: ops-malak
+    namespace: foodrescue-access
+---
+# Lecture seule de ce qui est global au cluster (aucun Secret, aucune écriture)
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: ops-lecture-cluster
+rules:
+  - apiGroups: [""]
+    resources: ["nodes", "namespaces"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["storage.k8s.io"]
+    resources: ["storageclasses"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["networking.k8s.io"]
+    resources: ["ingressclasses"]
+    verbs: ["get", "list", "watch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: ops-hiba-lecture-cluster
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: ops-lecture-cluster
+subjects:
+  - kind: ServiceAccount
+    name: ops-hiba
+    namespace: foodrescue-access
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: ops-malak-lecture-cluster
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: ops-lecture-cluster
+subjects:
+  - kind: ServiceAccount
+    name: ops-malak
+    namespace: foodrescue-access

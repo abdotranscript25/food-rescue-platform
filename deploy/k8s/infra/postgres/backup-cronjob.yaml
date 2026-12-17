@@ -1,0 +1,143 @@
+# Sauvegarde automatique des 7 bases PostgreSQL (SCRUM-74)
+# - Chaque nuit à 02:00 (heure du Maroc), un Job lance pg_dump sur les 7 bases.
+# - Les fichiers vont dans le volume dédié postgres-backups (sur k3s-1), un dossier par sauvegarde.
+# - Les sauvegardes de plus de RETENTION_DAYS jours sont supprimées automatiquement.
+# - Aucun mot de passe n'est écrit dans les sauvegardes : les rôles sont exportés sans mot de passe.
+# Lancer une sauvegarde à la main :
+#   kubectl -n foodrescue-infra create job --from=cronjob/postgres-backup postgres-backup-manuel
+# Procédure complète (restauration comprise) : docs/ops/sauvegarde-restauration.md
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: postgres-backups
+  namespace: foodrescue-infra
+  labels:
+    app.kubernetes.io/name: postgres-backup
+  annotations:
+    # Ne jamais laisser Argo CD supprimer ce volume
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
+spec:
+  accessModes:
+    - ReadWriteOnce
+  storageClassName: local-path
+  resources:
+    requests:
+      storage: 5Gi
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: postgres-backup
+  namespace: foodrescue-infra
+  labels:
+    app.kubernetes.io/name: postgres-backup
+spec:
+  schedule: "0 2 * * *"
+  timeZone: "Africa/Casablanca"
+  # Jamais deux sauvegardes en même temps
+  concurrencyPolicy: Forbid
+  # Si le cluster était éteint à 02:00, la sauvegarde est rattrapée dans les 6 heures qui suivent
+  startingDeadlineSeconds: 21600
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    metadata:
+      labels:
+        app.kubernetes.io/name: postgres-backup
+    spec:
+      backoffLimit: 2
+      activeDeadlineSeconds: 3600
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/name: postgres-backup
+        spec:
+          restartPolicy: Never
+          automountServiceAccountToken: false
+          # Même nœud que PostgreSQL : le volume local-path est créé sur k3s-1
+          nodeSelector:
+            foodrescue/role: infra
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 999
+            runAsGroup: 999
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: backup
+              image: postgres:16.6
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop:
+                    - ALL
+              env:
+                - name: PGHOST
+                  value: postgres
+                - name: PGUSER
+                  value: postgres
+                - name: PGDATABASE
+                  value: postgres
+                - name: PGPASSWORD
+                  valueFrom:
+                    secretKeyRef:
+                      name: postgres-credentials
+                      key: POSTGRES_PASSWORD
+                - name: DATABASES
+                  value: >-
+                    foodrescue_offers foodrescue_reservations foodrescue_auth foodrescue_users
+                    foodrescue_products foodrescue_payments foodrescue_deliveries
+                - name: RETENTION_DAYS
+                  value: "7"
+              resources:
+                requests:
+                  cpu: 50m
+                  memory: 64Mi
+                limits:
+                  memory: 256Mi
+              command: ["bash", "-c"]
+              args:
+                - |
+                  set -euo pipefail
+                  umask 077
+                  until pg_isready -q; do echo "Attente de PostgreSQL..."; sleep 5; done
+
+                  horodatage=$(date +%Y-%m-%d_%H%M%S)
+                  en_cours="/backups/.en-cours-${horodatage}"
+                  final="/backups/${horodatage}"
+                  mkdir -p "$en_cours"
+
+                  # Format "custom" (-Fc) : compressé, restaurable base par base avec pg_restore
+                  for base in $DATABASES; do
+                    pg_dump --format=custom --dbname="$base" --file="${en_cours}/${base}.dump"
+                    echo "OK : ${base} ($(du -h "${en_cours}/${base}.dump" | cut -f1))"
+                  done
+
+                  # Rôles (svc_*) SANS leurs mots de passe : ceux-ci restent dans le Secret postgres-credentials
+                  pg_dumpall --globals-only --no-role-passwords > "${en_cours}/roles.sql"
+
+                  # Empreintes pour vérifier l'intégrité avant une restauration
+                  (cd "$en_cours" && sha256sum ./*.dump roles.sql > SHA256SUMS)
+
+                  # Le dossier ne prend son nom définitif qu'une fois complet
+                  mv "$en_cours" "$final"
+                  echo "Sauvegarde terminée : ${final}"
+
+                  # Conservation : suppression des sauvegardes trop anciennes et des essais interrompus
+                  find /backups -mindepth 1 -maxdepth 1 -type d -name '20*' -mtime +"$RETENTION_DAYS" -print -exec rm -rf {} +
+                  find /backups -mindepth 1 -maxdepth 1 -type d -name '.en-cours-*' -mmin +120 -exec rm -rf {} +
+                  echo "Sauvegardes présentes :"
+                  ls -1 /backups
+              volumeMounts:
+                - name: backups
+                  mountPath: /backups
+                - name: tmp
+                  mountPath: /tmp
+          volumes:
+            - name: backups
+              persistentVolumeClaim:
+                claimName: postgres-backups
+            - name: tmp
+              emptyDir:
+                sizeLimit: 64Mi

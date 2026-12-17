@@ -1,0 +1,150 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: reservation-service
+  labels:
+    app.kubernetes.io/name: reservation-service
+data:
+  EUREKA_CLIENT_SERVICEURL_DEFAULTZONE: "http://eureka-server:8761/eureka/"
+  EUREKA_INSTANCE_PREFER_IP_ADDRESS: "true"
+  MANAGEMENT_ENDPOINT_HEALTH_PROBES_ENABLED: "true"
+  # Refuse de démarrer si JWT_SECRET est absent, faible ou égal à la valeur par défaut du dépôt (SCRUM-63)
+  APP_SECURITY_STRICT_SECRETS: "true"
+  SPRING_DATASOURCE_URL: "jdbc:postgresql://postgres.foodrescue-infra.svc.cluster.local:5432/foodrescue_reservations"
+  SPRING_DATASOURCE_USERNAME: svc_reservations
+  SPRING_RABBITMQ_HOST: rabbitmq.foodrescue-infra.svc.cluster.local
+  SPRING_RABBITMQ_PORT: "5672"
+  RESERVATION_PAYMENT_PENDING_ENABLED: "true"
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: reservation-service
+  labels:
+    app.kubernetes.io/name: reservation-service
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: reservation-service
+  ports:
+    -
+      name: http
+      port: 8082
+      targetPort: http
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: reservation-service
+  labels:
+    app.kubernetes.io/name: reservation-service
+spec:
+  replicas: 0
+  revisionHistoryLimit: 3
+  minReadySeconds: 10
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: reservation-service
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: reservation-service
+    spec:
+      automountServiceAccountToken: false
+      nodeSelector:
+        foodrescue/role: app
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        -
+          name: reservation-service
+          image: "registry.invalid/reservation-service:review-only"
+          ports:
+            -
+              name: http
+              containerPort: 8082
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          resources:
+            requests:
+              cpu: 100m
+              memory: 384Mi
+            limits:
+              cpu: 1000m
+              memory: 768Mi
+          startupProbe:
+            tcpSocket:
+              port: http
+            timeoutSeconds: 2
+            failureThreshold: 36
+            periodSeconds: 5
+          readinessProbe:
+            tcpSocket:
+              port: http
+            timeoutSeconds: 2
+            failureThreshold: 3
+            periodSeconds: 5
+          livenessProbe:
+            tcpSocket:
+              port: http
+            timeoutSeconds: 2
+            failureThreshold: 3
+            periodSeconds: 15
+          volumeMounts:
+            -
+              name: tmp
+              mountPath: /tmp
+          envFrom:
+            -
+              configMapRef:
+                name: reservation-service
+          env:
+            -
+              name: SPRING_DATASOURCE_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: reservation-service-runtime
+                  key: SPRING_DATASOURCE_PASSWORD
+            -
+              name: JWT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: reservation-service-runtime
+                  key: JWT_SECRET
+            -
+              name: SPRING_RABBITMQ_USERNAME
+              valueFrom:
+                secretKeyRef:
+                  name: reservation-service-runtime
+                  key: SPRING_RABBITMQ_USERNAME
+            -
+              name: SPRING_RABBITMQ_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: reservation-service-runtime
+                  key: SPRING_RABBITMQ_PASSWORD
+            -
+              name: MAIL_USERNAME
+              valueFrom:
+                secretKeyRef:
+                  name: reservation-service-runtime
+                  key: MAIL_USERNAME
+      volumes:
+        -
+          name: tmp
+          emptyDir:
+            sizeLimit: 128Mi

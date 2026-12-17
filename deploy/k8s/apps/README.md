@@ -26,6 +26,7 @@ Créer hors Git un Secret `<service>-runtime` dans `foodrescue-app` pour chacun 
 
 - **DB** utilise `SPRING_DATASOURCE_PASSWORD` pour le rôle PostgreSQL dédié au service. La ConfigMap indique le rôle et la base.
 - **JWT** utilise `JWT_SECRET` pour les services qui signent ou vérifient les jetons. Coordonner la rotation entre ces services.
+  Le même secret doit être utilisé par les sept services JWT. Il doit être aléatoire et faire au moins 256 bits, par exemple `openssl rand -base64 48`. Les ConfigMaps activent `APP_SECURITY_STRICT_SECRETS=true` : un service refuse de démarrer si `JWT_SECRET` est absent, trop court ou égal à la valeur par défaut des fichiers `application.yaml`.
 - **AMQP** regroupe `SPRING_RABBITMQ_USERNAME` et `SPRING_RABBITMQ_PASSWORD`. Prévoir un compte applicatif aux droits limités.
 
 | Secret | Groupes | Autres clés |

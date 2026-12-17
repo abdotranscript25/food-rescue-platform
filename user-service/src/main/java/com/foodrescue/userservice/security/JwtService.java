@@ -4,6 +4,7 @@ import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.io.Decoders;
 import io.jsonwebtoken.security.Keys;
+import jakarta.annotation.PostConstruct;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.stereotype.Service;
@@ -19,6 +20,22 @@ public class JwtService {
 
     @Value("${jwt.secret}")
     private String secretKey;
+
+    // En production (app.security.strict-secrets=true), le service refuse de démarrer
+    // si JWT_SECRET est absent, trop court ou égal à la valeur par défaut du dépôt.
+    // Sans ce contrôle, n'importe qui pourrait signer de faux jetons avec cette clé publique.
+    @Value("${app.security.strict-secrets:false}")
+    private boolean strictSecrets;
+
+    static final String DEFAULT_SECRET = "MaCleSecreteParDefautPourLeDeveloppementLocalQuiDoitFaireAuMoins256BitsDeLongueur";
+
+    @PostConstruct
+    void validateSecret() {
+        if (strictSecrets && (secretKey == null || DEFAULT_SECRET.equals(secretKey) || secretKey.length() < 43)) {
+            throw new IllegalStateException("JWT_SECRET absent, trop court ou égal à la valeur par défaut du dépôt : "
+                    + "définissez un secret aléatoire d'au moins 256 bits (ex : openssl rand -base64 48).");
+        }
+    }
 
     public String extractUsername(String token) {
         return extractClaim(token, Claims::getSubject);

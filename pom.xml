@@ -57,9 +57,12 @@
         </sonar.coverage.exclusions>
 
         <!-- ⬇️ AJOUT : Exclure les fichiers utilitaires dupliqués de l'analyse CPD (Copy-Paste Detection) -->
+        <!-- JwtService / JwtUtils : lecture du JWT recopiée volontairement dans chaque microservice (pas de module commun) -->
         <sonar.cpd.exclusions>
             **/InputRules.java,
-            **/GlobalExceptionHandler.java
+            **/GlobalExceptionHandler.java,
+            **/security/JwtService.java,
+            **/security/JwtUtils.java
         </sonar.cpd.exclusions>
     </properties>
 

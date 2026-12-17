@@ -1,0 +1,86 @@
+# Dependabot ouvre automatiquement des « pull requests » quand une dépendance (ou une action GitHub) a une mise à jour.
+# Règles pour éviter les dizaines de PR en même temps :
+# - une seule PR par écosystème (Maven, npm, Docker, Actions), qui couvre tous les services à la fois ;
+# - pas de mises à jour majeures (Spring Boot 4, Java 25, etc.) : elles demandent une migration décidée par l'équipe ;
+# - une fois par mois.
+# Ce fichier ne règle que les mises à jour de version. Les alertes de vulnérabilités (Dependabot alerts)
+# s'activent séparément : Settings → Code security → Dependabot alerts.
+# Attention : la CI ne compile pas les PR de Dependabot (le job "Build, Test and SonarQube Analysis" est ignoré
+# pour lui) : compiler et tester la branche avant de fusionner.
+version: 2
+updates:
+  # --- Backend : un pom.xml par microservice ---
+  - package-ecosystem: "maven"
+    directories:
+      - "/"
+      - "/discovery-service"
+      - "/api-gateway"
+      - "/auth-service"
+      - "/user-service"
+      - "/offer-service"
+      - "/reservation-service"
+      - "/product-service"
+      - "/notification-service"
+      - "/payment-service"
+      - "/delivery-service"
+    schedule:
+      interval: "monthly"
+    open-pull-requests-limit: 3
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+    groups:
+      maven:
+        patterns:
+          - "*"
+
+  # --- Frontend ---
+  - package-ecosystem: "npm"
+    directory: "/food-rescue-frontend"
+    schedule:
+      interval: "monthly"
+    open-pull-requests-limit: 3
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+    groups:
+      npm:
+        patterns:
+          - "*"
+
+  # --- Images de base des Dockerfile (maven, eclipse-temurin) ---
+  # Les mises à jour majeures sont ignorées : elles changeraient la version de Java (21 → 25 ou 27).
+  - package-ecosystem: "docker"
+    directories:
+      - "/discovery-service"
+      - "/api-gateway"
+      - "/auth-service"
+      - "/user-service"
+      - "/offer-service"
+      - "/reservation-service"
+      - "/product-service"
+      - "/notification-service"
+      - "/payment-service"
+      - "/delivery-service"
+    schedule:
+      interval: "monthly"
+    open-pull-requests-limit: 3
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+    groups:
+      docker:
+        patterns:
+          - "*"
+
+  # --- Actions GitHub du pipeline (épinglées par SHA : Dependabot met à jour le SHA et le commentaire de version) ---
+  # Les versions majeures restent proposées, regroupées en une seule PR.
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "monthly"
+    open-pull-requests-limit: 3
+    groups:
+      actions:
+        patterns:
+          - "*"

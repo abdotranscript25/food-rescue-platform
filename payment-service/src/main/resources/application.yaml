@@ -7,7 +7,7 @@ spring:
   datasource:
     url: jdbc:postgresql://localhost:5438/foodrescue_payments
     username: postgres
-    password: postgres
+    password: ${SPRING_DATASOURCE_PASSWORD:}   # fourni par l'environnement : .env en local, Secret K8s sur le cluster
   jpa:
     hibernate:
       ddl-auto: update

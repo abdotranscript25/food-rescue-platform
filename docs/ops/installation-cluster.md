@@ -33,6 +33,17 @@ sudo k3s secrets-encrypt status
 Résultat attendu : k3s-1 visible avec l'IP Tailscale, label `foodrescue/role=infra`,
 chiffrement des secrets activé. Le nœud est `NotReady` tant que Cilium n'est pas installé (SCRUM-73).
 
+### Garde Tailscale ↔ Cilium (tous les nœuds)
+`install-server.sh` et `join-agent.sh` installent le service `tailscale-pas-via-pods`
+(`infra/tailscale/tailscale-pas-via-pods.service`). Il empêche Tailscale de choisir l'adresse de
+`cilium_host` (réseau des pods, 10.42.0.0/16) comme chemin « direct » entre deux nœuds : ce chemin passe par le
+tunnel Cilium, lui-même transporté par Tailscale, et crée une boucle (constaté sur k3s-3 : plusieurs Go envoyés,
+TLS vers le kubelet en timeout). Sur un nœud installé avant ce correctif :
+```bash
+./infra/scripts/install-garde-tailscale.sh
+tailscale status          # aucun pair en « direct 10.42.x.y »
+```
+
 ## 2. Ajout d'un agent (k3s-2, k3s-3)
 
 Guide pas à pas pour les membres qui préparent un agent (VM, Tailscale, jonction, dépannage) :

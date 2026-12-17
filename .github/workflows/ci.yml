@@ -40,7 +40,7 @@ jobs:
 
     steps:
       - name: Checkout Code
-        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0  # historique complet : requis par Sonar (new code, blame)
 
@@ -59,7 +59,7 @@ jobs:
       # ⬇️ AJOUT : Upload du rapport Trivy FS
       - name: Upload Trivy FS report
         if: always()
-        uses: actions/upload-artifact@50769540e7f4bd5e21e526ee35c689e35e0d6874 # v4.4.0
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: trivy-fs-report
           path: trivy-fs-report.txt
@@ -67,14 +67,14 @@ jobs:
       # ⬆️ FIN DE L'AJOUT ⬆️
 
       - name: Set up Java 21
-        uses: actions/setup-java@3a4f6e1af504cf6a31855fa899c6aa5355ba6c12 # v4.7.0
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: 'temurin'
           java-version: '21'
           cache: 'maven'
 
       - name: Cache SonarQube packages
-        uses: actions/cache@0c907a75c2c80ebcb7f088228285e798b750cf8f # v4.2.1
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.sonar/cache
           key: ${{ runner.os }}-sonar
@@ -94,7 +94,7 @@ jobs:
       # En cas d'échec, conserve les rapports de tests pour comprendre l'erreur
       - name: Upload test reports on failure
         if: failure()
-        uses: actions/upload-artifact@50769540e7f4bd5e21e526ee35c689e35e0d6874 # v4.4.0
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: test-reports
           path: '**/target/surefire-reports/'
@@ -109,7 +109,7 @@ jobs:
           tar -tzf jars.tgz
 
       - name: Upload JARs
-        uses: actions/upload-artifact@50769540e7f4bd5e21e526ee35c689e35e0d6874 # v4.4.0
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: service-jars
           path: jars.tgz
@@ -130,11 +130,11 @@ jobs:
 
     steps:
       - name: Checkout Code
-        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       # Action officielle GitHub. Pensez à l'épingler sur un SHA comme les autres (Dependabot propose les mises à jour).
       - name: Set up Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: '22'
           cache: 'npm'
@@ -196,10 +196,10 @@ jobs:
 
     steps:
       - name: Checkout Code
-        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Download JARs
-        uses: actions/download-artifact@fa0a91b85d4f404e444e00e005971372dc801d16 # v4.1.8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: service-jars
 
@@ -223,7 +223,7 @@ jobs:
       # Connexion avec droits d'écriture : uniquement pour publier depuis main
       - name: Log in to Docker Hub (publication)
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
-        uses: docker/login-action@9780b0c442fbb1117ed29e0efdff1e18412f7567 # v3.3.0
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           username: ${{ secrets.DOCKER_FOOD_RESCUE_USERNAME }}
           password: ${{ secrets.DOCKER_FOOD_RESCUE_PASSWORD }}
@@ -236,7 +236,7 @@ jobs:
           github.event_name == 'pull_request' &&
           github.event.pull_request.head.repo.full_name == github.repository &&
           env.HAS_DOCKER_PULL_TOKEN == 'true'
-        uses: docker/login-action@9780b0c442fbb1117ed29e0efdff1e18412f7567 # v3.3.0
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           username: ${{ secrets.DOCKER_FOOD_RESCUE_USERNAME }}
           password: ${{ secrets.DOCKER_FOOD_RESCUE_PULL_TOKEN }}
@@ -247,7 +247,7 @@ jobs:
       #   (maven, eclipse-temurin), via la configuration de BuildKit. Docker Hub reste utilisé en secours
       #   si une image manque sur le miroir. La publication (docker push) n'est pas concernée.
       - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@8026d2bc3645ea78b0d2544766a1225eb5691f89 # v3.7.0
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
         with:
           driver-opts: image=mirror.gcr.io/moby/buildkit:buildx-stable-1
           buildkitd-config-inline: |
@@ -256,7 +256,7 @@ jobs:
 
       # Construit l'image localement (sans la pousser) pour pouvoir la scanner d'abord
       - name: Build Docker Image
-        uses: docker/build-push-action@ca052bb54ab0790a636c9b5f226502c73d547a25 # v5.4.0
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: ./${{ matrix.service }}
           file: ./${{ matrix.service }}/Dockerfile
@@ -289,7 +289,7 @@ jobs:
       # ⬇️ AJOUT : Upload du rapport Trivy Image
       - name: Upload Trivy Image report
         if: always()
-        uses: actions/upload-artifact@50769540e7f4bd5e21e526ee35c689e35e0d6874 # v4.4.0
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: trivy-image-report-${{ matrix.service }}
           path: trivy-${{ matrix.service }}-image-report.txt
@@ -329,12 +329,12 @@ jobs:
 
     steps:
       - name: Checkout Code
-        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       # Connexion avec droits d'écriture : uniquement pour publier depuis main
       - name: Log in to Docker Hub (publication)
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
-        uses: docker/login-action@9780b0c442fbb1117ed29e0efdff1e18412f7567 # v3.3.0
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           username: ${{ secrets.DOCKER_FOOD_RESCUE_USERNAME }}
           password: ${{ secrets.DOCKER_FOOD_RESCUE_PASSWORD }}
@@ -346,14 +346,14 @@ jobs:
           github.event_name == 'pull_request' &&
           github.event.pull_request.head.repo.full_name == github.repository &&
           env.HAS_DOCKER_PULL_TOKEN == 'true'
-        uses: docker/login-action@9780b0c442fbb1117ed29e0efdff1e18412f7567 # v3.3.0
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           username: ${{ secrets.DOCKER_FOOD_RESCUE_USERNAME }}
           password: ${{ secrets.DOCKER_FOOD_RESCUE_PULL_TOKEN }}
 
       # Buildx via miroir Google pour éviter les 429 Too Many Requests sur les runners GitHub
       - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@8026d2bc3645ea78b0d2544766a1225eb5691f89 # v3.7.0
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
         with:
           driver-opts: image=mirror.gcr.io/moby/buildkit:buildx-stable-1
           buildkitd-config-inline: |
@@ -362,7 +362,7 @@ jobs:
 
       # Construit l'image localement (sans la pousser) pour pouvoir la scanner d'abord
       - name: Build Frontend Docker Image
-        uses: docker/build-push-action@ca052bb54ab0790a636c9b5f226502c73d547a25 # v5.4.0
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: ./${{ env.FRONTEND_DIR }}
           file: ./${{ env.FRONTEND_DIR }}/Dockerfile
@@ -392,7 +392,7 @@ jobs:
 
       - name: Upload Trivy Image report
         if: always()
-        uses: actions/upload-artifact@50769540e7f4bd5e21e526ee35c689e35e0d6874 # v4.4.0
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: trivy-image-report-food-rescue-frontend
           path: trivy-food-rescue-frontend-image-report.txt
@@ -423,12 +423,12 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout Code
-        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0 # Nécessaire pour scanner tout l'historique des commits
 
       - name: Run Gitleaks
         # SHA officiel de gitleaks-action v2 (corrigé)
-        uses: gitleaks/gitleaks-action@dcedce43c6f43de0b836d1fe38946645c9c638dc # v2
+        uses: gitleaks/gitleaks-action@ff98106e4c7b2bc287b24eaf42907196329070c7 # v2
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

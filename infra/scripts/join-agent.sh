@@ -48,6 +48,9 @@ sed -e "s|__SERVER_IP__|${SERVER_IP}|g" \
     -e "s|__TOKEN__|${K3S_TOKEN}|g" "${TEMPLATE}" | sudo tee "${CONFIG_DIR}/config.yaml" >/dev/null
 unset K3S_TOKEN
 
+# Avant K3s/Cilium : empêche Tailscale d'utiliser le réseau des pods (boucle Tailscale <-> Cilium)
+"${REPO_DIR}/infra/scripts/install-garde-tailscale.sh"
+
 curl -sfL https://get.k3s.io | INSTALL_K3S_VERSION="${K3S_VERSION}" sh -s - agent
 
 echo

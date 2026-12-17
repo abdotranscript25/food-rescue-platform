@@ -20,6 +20,9 @@ sudo mkdir -p "${CONFIG_DIR}"
 sed "s/__NODE_IP__/${NODE_IP}/g" "${TEMPLATE}" | sudo tee "${CONFIG_DIR}/config.yaml" >/dev/null
 sudo chmod 600 "${CONFIG_DIR}/config.yaml"
 
+# Avant K3s/Cilium : empêche Tailscale d'utiliser le réseau des pods (boucle Tailscale <-> Cilium)
+"${REPO_DIR}/infra/scripts/install-garde-tailscale.sh"
+
 if [ -n "${K3S_VERSION}" ]; then
   curl -sfL https://get.k3s.io | INSTALL_K3S_VERSION="${K3S_VERSION}" sh -s - server
 else

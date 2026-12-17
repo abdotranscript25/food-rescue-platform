@@ -1,0 +1,25 @@
+# Empêche Tailscale d'utiliser le réseau des pods comme chemin « direct » entre nœuds (SCRUM-72)
+#
+# Problème constaté le 17/12/2026 sur k3s-3 : Tailscale annonce aussi l'adresse de l'interface cilium_host
+# (10.42.x.y, réseau des pods). Un nœud choisit alors ce chemin « direct », qui passe par le tunnel Cilium…
+# lui-même transporté par Tailscale : boucle (trafic de plusieurs Go, TLS vers le kubelet en timeout).
+#
+# Correctif : bloquer uniquement les paquets UDP émis par Tailscale (marque 0x80000/0xff0000, posée par
+# tailscaled sur ses propres paquets) vers 10.42.0.0/16 (cluster-cidr de K3s). Le trafic des pods et de
+# Cilium n'est pas concerné. Tailscale se rabat sur l'adresse réelle du nœud ou sur un relais DERP.
+#
+# Installé sur chaque nœud par infra/scripts/install-garde-tailscale.sh (appelé par join-agent.sh).
+[Unit]
+Description=Food Rescue - Tailscale ne passe pas par le reseau des pods (boucle avec Cilium)
+After=network-pre.target
+Wants=network-pre.target
+Before=tailscaled.service k3s.service k3s-agent.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/bin/sh -c '/usr/sbin/iptables -C OUTPUT -d 10.42.0.0/16 -p udp -m mark --mark 0x80000/0xff0000 -m comment --comment tailscale-pas-via-reseau-pods -j DROP 2>/dev/null || /usr/sbin/iptables -I OUTPUT 1 -d 10.42.0.0/16 -p udp -m mark --mark 0x80000/0xff0000 -m comment --comment tailscale-pas-via-reseau-pods -j DROP'
+ExecStop=/bin/sh -c '/usr/sbin/iptables -D OUTPUT -d 10.42.0.0/16 -p udp -m mark --mark 0x80000/0xff0000 -m comment --comment tailscale-pas-via-reseau-pods -j DROP 2>/dev/null || true'
+
+[Install]
+WantedBy=multi-user.target

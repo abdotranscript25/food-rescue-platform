@@ -75,6 +75,7 @@ Services `ClusterIP` sans `externalIPs` dans `foodrescue-app` et `foodrescue-inf
 kubectl get svc -A | grep -E 'NodePort|LoadBalancer' || echo "aucun Service exposé"
 kubectl apply -f deploy/k8s/security/policies/services-internes.yaml
 kubectl get validatingadmissionpolicy,validatingadmissionpolicybinding
+sleep 10   # la politique met quelques secondes à être chargée : tester trop tôt la laisse passer
 ```
 
 ## 3. CLI Argo CD et comptes

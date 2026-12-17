@@ -29,6 +29,7 @@ infra/argocd/namespace.yaml                   # namespace argocd (Pod Security r
 infra/argocd/cluster-in-cluster.yaml          # destination limitée à foodrescue-app
 infra/argocd/appproject-default.yaml          # projet default verrouillé
 deploy/k8s/security/rbac/argocd-foodrescue-app.yaml   # droits d'Argo CD dans foodrescue-app
+deploy/k8s/security/policies/services-internes.yaml   # Services ClusterIP uniquement (pas de NodePort/LoadBalancer)
 ```
 
 ## 2. Installation (sur k3s-1, kubeconfig administrateur)
@@ -48,7 +49,7 @@ kubectl apply --server-side --force-conflicts -k infra/argocd/crds
 kubectl get crd | grep argoproj.io
 
 # 3. Namespace, puis test à blanc côté serveur (affiche les éventuels avertissements Pod Security)
-kubectl apply -f infra/argocd/namespace.yaml
+kubectl apply --server-side -f infra/argocd/namespace.yaml
 kubectl apply --server-side --force-conflicts --dry-run=server -k infra/argocd
 
 # 4. Installation, puis droits dans foodrescue-app
@@ -60,6 +61,20 @@ kubectl -n argocd rollout status statefulset/argocd-application-controller --tim
 kubectl -n argocd rollout status deployment/argocd-server --timeout=300s
 kubectl -n argocd get pods -o wide
 kubectl -n argocd get svc argocd-server
+```
+
+### Services internes uniquement (politique d'admission)
+
+Argo CD et les comptes OPS peuvent créer des Services dans `foodrescue-app`. Un Service `NodePort` ou
+`LoadBalancer` ouvrirait un port sur toutes les adresses des nœuds (réseau local compris) en contournant le WAF.
+La politique `deploy/k8s/security/policies/services-internes.yaml` (ValidatingAdmissionPolicy) n'accepte que des
+Services `ClusterIP` sans `externalIPs` dans `foodrescue-app` et `foodrescue-infra`, quel que soit l'auteur.
+
+```bash
+# Avant : aucun Service existant ne doit être NodePort / LoadBalancer
+kubectl get svc -A | grep -E 'NodePort|LoadBalancer' || echo "aucun Service exposé"
+kubectl apply -f deploy/k8s/security/policies/services-internes.yaml
+kubectl get validatingadmissionpolicy,validatingadmissionpolicybinding
 ```
 
 ## 3. CLI Argo CD et comptes
@@ -92,20 +107,18 @@ kubectl -n argocd delete secret argocd-initial-admin-secret --ignore-not-found
 
 ## 4. Accès à Argo CD
 
-Terminal 1 (laisser ouvert pendant l'utilisation, Ctrl+C pour fermer l'accès) :
+Tunnel local en arrière-plan (un seul terminal suffit) :
 
 ```bash
-kubectl -n argocd port-forward svc/argocd-server 8080:443
-```
-
-Terminal 2 :
-
-```bash
+kubectl -n argocd port-forward svc/argocd-server 8080:443 >/tmp/pf-argocd.log 2>&1 &
+sleep 3
 # --insecure : certificat auto-signé d'Argo CD, accès local uniquement
 argocd login localhost:8080 --insecure --username mounir
 argocd account get-user-info
-argocd cluster list     # in-cluster, namespace foodrescue-app uniquement
+argocd cluster list     # in-cluster, « (1 namespaces) » : foodrescue-app uniquement
 argocd proj list        # default (verrouillé), puis foodrescue-app après l'étape de SCRUM-60
+argocd logout localhost:8080   # répondre y à « Proceed insecurely » (certificat auto-signé)
+kill %1                        # ferme le tunnel
 ```
 
 Accès de Hiba (le temps d'une session, uniquement sur l'adresse Tailscale de k3s-1) :
@@ -134,7 +147,13 @@ kubectl auth can-i delete deployments -n foodrescue-app --as=$SRV               
 kubectl auth can-i create pods/exec -n foodrescue-app --as=$SRV                  # no
 kubectl auth can-i get secrets -n foodrescue-app --as=$SRV                       # no
 
-# Compte admin désactivé : la connexion doit échouer
+# Exposition réseau : NodePort / LoadBalancer refusés, ClusterIP accepté (test à blanc côté serveur)
+kubectl -n foodrescue-app create service nodeport test-expo --tcp=80:8080 --dry-run=server --as=$CTRL                 # refusé
+kubectl -n foodrescue-app create service loadbalancer test-expo --tcp=80:8080 --dry-run=server \
+  --as=system:serviceaccount:foodrescue-access:ops-hiba                                                                # refusé
+kubectl -n foodrescue-app create service clusterip test-interne --tcp=80:8080 --dry-run=server --as=$CTRL            # accepté
+
+# Compte admin désactivé : la connexion doit échouer (tunnel de la section 4 ouvert)
 argocd login localhost:8080 --insecure --username admin --password refus-attendu
 
 # Après la première synchronisation de SCRUM-60 : aucune erreur de droits inattendue
@@ -155,5 +174,7 @@ kubectl -n argocd logs statefulset/argocd-application-controller | grep -i forbi
   première barrière.
 - Un Deployment fusionné peut utiliser les Secrets de `foodrescue-app` : c'est le fonctionnement normal des
   applications. Pod Security `restricted` empêche toute sortie vers le nœud.
+- Une overlay Kustomize peut référencer une ressource distante (URL) : l'AppProject ne contrôle que le dépôt de
+  l'Application, pas ces URL. La relecture des PR doit refuser toute ressource distante dans `deploy/k8s/apps`.
 - `argocd-server` est joignable depuis les autres pods du cluster tant que les NetworkPolicies « default deny »
   (SCRUM-36) ne sont pas en place ; l'authentification reste obligatoire (aucun accès anonyme).

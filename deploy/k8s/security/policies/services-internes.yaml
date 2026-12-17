@@ -1,0 +1,41 @@
+# Services internes uniquement dans foodrescue-app et foodrescue-infra (SCRUM-77, revue de sécurité)
+#
+# Risque couvert : Argo CD (AppProject foodrescue-app) et les comptes OPS limités (rôle admin, SCRUM-72) peuvent
+# créer des Services. Un Service NodePort ou LoadBalancer (ServiceLB de K3s) ouvrirait un port sur toutes les
+# adresses des nœuds, y compris le réseau local, en contournant le WAF (SCRUM-58). externalIPs permet en plus
+# d'intercepter du trafic (CVE-2020-8554). Le contrôle se fait dans l'API Kubernetes : il s'applique à tout le
+# monde, quel que soit l'outil (Argo CD, kubectl, CI).
+#
+# Seuls les Services ClusterIP (y compris headless) sont acceptés. L'exposition publique passera par l'entrée
+# du cluster protégée par le WAF, hors de ces namespaces.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: foodrescue-services-internes
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: ["v1"]
+        operations: ["CREATE", "UPDATE"]
+        resources: ["services"]
+  validations:
+    - expression: "!has(object.spec.type) || object.spec.type == 'ClusterIP'"
+      message: "Seuls les Services ClusterIP sont autorisés : l'exposition passe par l'entrée protégée par le WAF."
+    - expression: "!has(object.spec.externalIPs) || size(object.spec.externalIPs) == 0"
+      message: "externalIPs est interdit (interception de trafic, CVE-2020-8554)."
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: foodrescue-services-internes
+spec:
+  policyName: foodrescue-services-internes
+  validationActions: ["Deny"]
+  matchResources:
+    namespaceSelector:
+      matchExpressions:
+        - key: kubernetes.io/metadata.name
+          operator: In
+          values: ["foodrescue-app", "foodrescue-infra"]

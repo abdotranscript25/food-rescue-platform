@@ -6,7 +6,7 @@ services:
     image: abdo202/discovery-service:latest
     container_name: eureka-server
     ports:
-      - "8761:8761"
+      - "127.0.0.1:8761:8761"
     security_opt:
       - "no-new-privileges:true"
     networks:
@@ -20,8 +20,8 @@ services:
     image: rabbitmq:3-management
     container_name: rabbitmq
     ports:
-      - "5672:5672"
-      - "15672:15672"
+      - "127.0.0.1:5672:5672"
+      - "127.0.0.1:15672:15672"
     environment:
       RABBITMQ_DEFAULT_USER: guest
       RABBITMQ_DEFAULT_PASS: guest
@@ -44,7 +44,7 @@ services:
       POSTGRES_PASSWORD: postgres
       POSTGRES_DB: foodrescue_offers
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     volumes:
       - postgres-offers-data:/var/lib/postgresql/data
     security_opt:
@@ -61,7 +61,7 @@ services:
       POSTGRES_PASSWORD: postgres
       POSTGRES_DB: foodrescue_reservations
     ports:
-      - "5433:5432"
+      - "127.0.0.1:5433:5432"
     volumes:
       - postgres-reservations-data:/var/lib/postgresql/data
     security_opt:
@@ -78,7 +78,7 @@ services:
       POSTGRES_PASSWORD: postgres
       POSTGRES_DB: foodrescue_auth
     ports:
-      - "5434:5432"
+      - "127.0.0.1:5434:5432"
     volumes:
       - postgres-auth-data:/var/lib/postgresql/data
     security_opt:
@@ -95,7 +95,7 @@ services:
       POSTGRES_PASSWORD: postgres
       POSTGRES_DB: foodrescue_users
     ports:
-      - "5435:5432"
+      - "127.0.0.1:5435:5432"
     volumes:
       - postgres-users-data:/var/lib/postgresql/data
     security_opt:
@@ -112,7 +112,7 @@ services:
       POSTGRES_PASSWORD: postgres
       POSTGRES_DB: foodrescue_products
     ports:
-      - "5437:5432"
+      - "127.0.0.1:5437:5432"
     volumes:
       - postgres-products-data:/var/lib/postgresql/data
     security_opt:
@@ -129,7 +129,7 @@ services:
       POSTGRES_PASSWORD: postgres
       POSTGRES_DB: foodrescue_payments
     ports:
-      - "5438:5432"
+      - "127.0.0.1:5438:5432"
     volumes:
       - postgres-payments-data:/var/lib/postgresql/data
     security_opt:
@@ -147,7 +147,7 @@ services:
       POSTGRES_PASSWORD: postgres
       POSTGRES_DB: foodrescue_deliveries
     ports:
-      - "5439:5432"
+      - "127.0.0.1:5439:5432"
     volumes:
       - postgres-deliveries-data:/var/lib/postgresql/data
     security_opt:
@@ -163,7 +163,7 @@ services:
     image: abdo202/api-gateway:latest
     container_name: api-gateway
     ports:
-      - "8080:8080"
+      - "127.0.0.1:8080:8080"
     env_file:
       - .env
     environment:
@@ -180,7 +180,7 @@ services:
     image: abdo202/offer-service:latest
     container_name: offer-service
     ports:
-      - "8081:8081"
+      - "127.0.0.1:8081:8081"
     env_file:
       - .env
     environment:
@@ -201,7 +201,7 @@ services:
     image: abdo202/reservation-service:latest
     container_name: reservation-service
     ports:
-      - "8082:8082"
+      - "127.0.0.1:8082:8082"
     env_file:
       - .env
     environment:
@@ -228,7 +228,7 @@ services:
     image: abdo202/auth-service:latest
     container_name: auth-service
     ports:
-      - "8083:8083"
+      - "127.0.0.1:8083:8083"
     env_file:
       - .env
     environment:
@@ -250,7 +250,7 @@ services:
     image: abdo202/user-service:latest
     container_name: user-service
     ports:
-      - "8084:8084"
+      - "127.0.0.1:8084:8084"
     env_file:
       - .env
     environment:
@@ -278,7 +278,7 @@ services:
     image: abdo202/notification-service:latest
     container_name: notification-service
     ports:
-      - "8085:8085"
+      - "127.0.0.1:8085:8085"
     env_file:
       - .env
     environment:
@@ -300,7 +300,7 @@ services:
     image: abdo202/product-service:latest
     container_name: product-service
     ports:
-      - "8087:8087"
+      - "127.0.0.1:8087:8087"
     env_file:
       - .env
     environment:
@@ -325,7 +325,7 @@ services:
     image: abdo202/payment-service:latest
     container_name: payment-service
     ports:
-      - "8086:8086"
+      - "127.0.0.1:8086:8086"
     env_file:
       - .env
     environment:
@@ -355,7 +355,7 @@ services:
     image: abdo202/delivery-service:latest
     container_name: delivery-service
     ports:
-      - "8088:8088"
+      - "127.0.0.1:8088:8088"
     env_file:
       - .env
     environment:

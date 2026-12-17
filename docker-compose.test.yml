@@ -5,8 +5,8 @@ services:
     image: rabbitmq:3-management
     container_name: rabbitmq-test
     ports:
-      - "5672:5672"
-      - "15672:15672"
+      - "127.0.0.1:5672:5672"
+      - "127.0.0.1:15672:15672"
     environment:
       RABBITMQ_DEFAULT_USER: guest
       RABBITMQ_DEFAULT_PASS: guest
@@ -20,7 +20,7 @@ services:
       POSTGRES_PASSWORD: postgres
       POSTGRES_DB: foodrescue_offers
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     networks:
       - foodrescue-test-net
 
@@ -31,7 +31,7 @@ services:
       POSTGRES_PASSWORD: postgres
       POSTGRES_DB: foodrescue_reservations
     ports:
-      - "5433:5432"
+      - "127.0.0.1:5433:5432"
     networks:
       - foodrescue-test-net
 
@@ -42,7 +42,7 @@ services:
       POSTGRES_PASSWORD: postgres
       POSTGRES_DB: foodrescue_auth
     ports:
-      - "5434:5432"
+      - "127.0.0.1:5434:5432"
     networks:
       - foodrescue-test-net
 
@@ -53,7 +53,7 @@ services:
       POSTGRES_PASSWORD: postgres
       POSTGRES_DB: foodrescue_users
     ports:
-      - "5435:5432"
+      - "127.0.0.1:5435:5432"
     networks:
       - foodrescue-test-net
 
@@ -64,7 +64,7 @@ services:
       POSTGRES_PASSWORD: postgres
       POSTGRES_DB: foodrescue_products
     ports:
-      - "5437:5432"
+      - "127.0.0.1:5437:5432"
     networks:
       - foodrescue-test-net
 

@@ -15,7 +15,7 @@ les kubeconfig limités de l'équipe (SCRUM-72) ne permettent pas de créer des 
 | Pod Security | namespace `argocd` en `restricted` | Tous les conteneurs Argo CD sont compatibles |
 | Placement | k3s-1 (`foodrescue/role=infra`) | Les jetons d'Argo CD restent sur le nœud de l'administrateur |
 | Exposition | Service ClusterIP, accès par `kubectl port-forward` | Aucune interface exposée sur le réseau |
-| Comptes | `admin` désactivé ; comptes nominatifs `mounir` (administrateur) et `hiba` (consulter et synchroniser le projet `foodrescue-app`) ; rôle par défaut vide | Traçabilité et moindre privilège |
+| Comptes | `admin` désactivé ; comptes nominatifs `mounir` (administrateur), `hiba` (consulter et synchroniser le projet `foodrescue-app`) et `malak` (consulter seulement) ; rôle par défaut vide | Traçabilité et moindre privilège |
 | Composants | Dex, notifications et ApplicationSet arrêtés (0 réplique) ; Helm et Jsonnet désactivés ; `exec` désactivé | Surface d'attaque réduite |
 | Projet `default` | verrouillé (aucune source, aucune destination) | Toute Application passe par le projet `foodrescue-app` |
 | Accès au dépôt | dépôt public, aucun identifiant | Aucun secret de dépôt à gérer |
@@ -95,7 +95,7 @@ Mot de passe d'un compte : seule son empreinte bcrypt est stockée, dans le Secr
 (jamais dans Git). Le mot de passe est saisi sans écho et n'apparaît pas dans l'historique du shell.
 
 ```bash
-COMPTE=mounir    # puis COMPTE=hiba (mot de passe provisoire, transmis à Hiba hors Git et hors messagerie publique)
+COMPTE=mounir    # puis COMPTE=hiba, COMPTE=malak (mot de passe provisoire, transmis hors Git et hors messagerie publique)
 read -rs -p "Mot de passe Argo CD pour $COMPTE : " MDP; echo
 HASH=$(argocd account bcrypt --password "$MDP"); unset MDP
 kubectl -n argocd patch secret argocd-secret --type merge \

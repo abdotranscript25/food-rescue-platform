@@ -11,12 +11,13 @@ quand il diffère.
 |---|---|---|
 | Git | récente | Cloner le dépôt |
 | Docker Desktop (Windows/macOS) ou Docker Engine + Compose v2 (Linux) | Compose v2 (`docker compose`) | Base de données, RabbitMQ, Eureka et microservices |
-| Node.js | 22 (version utilisée par la CI) | Frontend React/Vite |
+| Node.js | 22 ou plus récent (22 dans la CI, guide testé aussi avec 24) | Frontend React/Vite |
 | JDK | 21 (Temurin conseillé) | **Seulement** pour lancer un microservice hors Docker (section 7) |
 
-Matériel : 16 Go de RAM conseillés. La pile complète (18 conteneurs) consomme environ 3,5 à 4 Go au repos
-(mesures : `docs/benchmarks/benchmark-report.md`). Dans Docker Desktop, réserver au moins 6 Go de mémoire
-(Settings → Resources). Prévoir environ 10 Go de disque pour les images.
+Matériel : 16 Go de RAM conseillés. La pile complète (18 conteneurs) consomme environ 3,2 Go au repos
+(mesuré lors du test du guide ; voir aussi `docs/benchmarks/benchmark-report.md`). Docker doit disposer
+d'au moins 4 Go de mémoire, 6 Go conseillés : Docker Desktop → Settings → Resources, ou `memory=` dans
+`%USERPROFILE%\.wslconfig` avec WSL2. Prévoir environ 6 Go de disque pour les images.
 
 Vérifier :
 
@@ -92,8 +93,8 @@ docker compose up -d
 docker compose ps
 ```
 
-- `pull` télécharge les images publiées sur Docker Hub (`abdo202/*`) ; le premier téléchargement prend
-  plusieurs minutes.
+- `pull` télécharge les 12 images (environ 6 Go) publiées sur Docker Hub (`abdo202/*`, PostgreSQL, RabbitMQ) ;
+  le premier téléchargement prend plusieurs minutes (8 minutes lors du test du guide).
 - Les services Java démarrent en 1 à 2 minutes. Tant que PostgreSQL ou Eureka ne sont pas prêts, un service
   peut redémarrer une ou deux fois (`restart: unless-stopped`) : c'est normal.
 
@@ -214,7 +215,7 @@ Compose principal : démarrer d'abord `docker compose up -d`.
 | Symptôme | Cause probable | Solution |
 |---|---|---|
 | `env file ... .env not found` | `.env` absent | Section 3 |
-| `port is already allocated` | Port déjà utilisé (PostgreSQL installé sur le poste, autre projet) | Arrêter le programme en conflit, ou changer le port de gauche dans le Compose sans le commiter |
+| `port is already allocated` ou `bind: An attempt was made to access a socket in a way forbidden` | Port déjà utilisé, souvent un PostgreSQL installé sur le poste (5432) | Section 11 : déplacer le port local avec `docker-compose.override.yml`, sans modifier le Compose |
 | Un service redémarre en boucle | Base ou Eureka pas encore prêts, ou erreur de configuration | `docker compose logs <service>` ; attendre 2 minutes |
 | Service absent d'Eureka | Démarrage en cours | Attendre ; vérifier `docker compose logs <service>` |
 | Erreur CORS dans le navigateur | Frontend sur une autre adresse que `http://localhost:5173` | Ajouter l'adresse dans `CORS_ALLOWED_ORIGINS` (`.env`), puis `docker compose up -d api-gateway` |
@@ -222,3 +223,31 @@ Compose principal : démarrer d'abord `docker compose up -d`.
 | Paiement en erreur | Clés Stripe absentes | Renseigner les clés **de test** dans `.env` |
 | Docker manque de mémoire | Limite Docker Desktop trop basse | Settings → Resources : au moins 6 Go |
 | `toomanyrequests` pendant `pull` | Limite de téléchargement Docker Hub | Se connecter (`docker login`) ou réessayer plus tard |
+
+## 11. Adapter un port sans modifier le Compose
+
+Si un port est déjà pris sur le poste (cas fréquent : PostgreSQL installé sous Windows sur 5432), créer à la
+racine un fichier `docker-compose.override.yml`. Docker Compose le lit automatiquement ; il est ignoré par Git
+et ne doit pas être commité.
+
+```yaml
+services:
+  postgres-offers:
+    ports: !override
+      - "127.0.0.1:55432:5432"
+```
+
+`!override` remplace la liste des ports au lieu de l'ajouter. Garder `127.0.0.1` devant le port. Puis :
+
+```powershell
+docker compose up -d
+```
+
+Seul l'accès depuis le poste change (ici `localhost:55432` pour un client SQL) : les services, dans le réseau
+Docker, utilisent toujours `postgres-offers:5432`.
+
+Pour identifier le programme qui occupe un port :
+
+```powershell
+Get-NetTCPConnection -LocalPort 5432 -State Listen | Select-Object LocalAddress, OwningProcess, @{n='Programme';e={(Get-Process -Id $_.OwningProcess).ProcessName}}
+```

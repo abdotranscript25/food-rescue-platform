@@ -16,6 +16,8 @@ package-lock.json
 
 # Fichiers sensibles ou système
 .env
+# Adaptations locales de Docker Compose (ports, etc.), propres à chaque poste
+docker-compose.override.yml
 .DS_Store
 Thumbs.db
 

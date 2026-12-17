@@ -8,6 +8,8 @@ data:
   EUREKA_CLIENT_SERVICEURL_DEFAULTZONE: "http://eureka-server:8761/eureka/"
   EUREKA_INSTANCE_PREFER_IP_ADDRESS: "true"
   MANAGEMENT_ENDPOINT_HEALTH_PROBES_ENABLED: "true"
+  # Refuse de démarrer si JWT_SECRET est absent, faible ou égal à la valeur par défaut du dépôt (SCRUM-63)
+  APP_SECURITY_STRICT_SECRETS: "true"
   SPRING_DATASOURCE_URL: "jdbc:postgresql://postgres.foodrescue-infra.svc.cluster.local:5432/foodrescue_users"
   SPRING_DATASOURCE_USERNAME: svc_users
   SPRING_RABBITMQ_HOST: rabbitmq.foodrescue-infra.svc.cluster.local

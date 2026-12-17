@@ -1,0 +1,74 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../base
+replicas:
+  - name: eureka-server
+    count: 1
+  - name: api-gateway
+    count: 1
+  - name: offer-service
+    count: 1
+  - name: reservation-service
+    count: 1
+  - name: auth-service
+    count: 1
+  - name: user-service
+    count: 1
+  - name: notification-service
+    count: 1
+  - name: product-service
+    count: 1
+  - name: payment-service
+    count: 1
+  - name: delivery-service
+    count: 1
+  - name: frontend
+    count: 1
+images:
+  - name: registry.invalid/discovery-service
+    newName: docker.io/abdo202/discovery-service
+    digest: sha256:891ba5162da32ad4f0b35219487ade5f377564008e6439928891cacb5348f64a
+  - name: registry.invalid/api-gateway
+    newName: docker.io/abdo202/api-gateway
+    digest: sha256:5ec90220cbcdbb8779d427918e0e4ad674f6f8c416aeb31c309cb606b2fa65f8
+  - name: registry.invalid/offer-service
+    newName: docker.io/abdo202/offer-service
+    digest: sha256:579d9ffe2079f6ad57e323b4330fd5b052ad77d70206456eaa9985dbac132d1a
+  - name: registry.invalid/reservation-service
+    newName: docker.io/abdo202/reservation-service
+    digest: sha256:4fb9422990d84932b84a7816ca5320ee4be629056e1ffd667f461251521f2e6f
+  - name: registry.invalid/auth-service
+    newName: docker.io/abdo202/auth-service
+    digest: sha256:86ddbb3c581a4afb67052548f7de478660cf9316b11e621af4857fd750792f34
+  - name: registry.invalid/user-service
+    newName: docker.io/abdo202/user-service
+    digest: sha256:ebf2a987a2dd50340ce4eedc6389f730d0287920f2503941c125ffcf3241d828
+  - name: registry.invalid/notification-service
+    newName: docker.io/abdo202/notification-service
+    digest: sha256:92103b2c8c76af81a35c9555db821b377b156c1693ed3729b096c039d08e6a2f
+  - name: registry.invalid/product-service
+    newName: docker.io/abdo202/product-service
+    digest: sha256:623c1caea6437238e144ddbf51f540e27e27b29a67bdda40303ad0b39f8ecbec
+  - name: registry.invalid/payment-service
+    newName: docker.io/abdo202/payment-service
+    digest: sha256:3c29a3d9b28e2ba58fb24fa246ac6a496b6fd56152f3dc067e4df6f1878e8995
+  - name: registry.invalid/delivery-service
+    newName: docker.io/abdo202/delivery-service
+    digest: sha256:92a827b3b7e4fdfc4933d83ce93f1f3ef2d20e6a175f47088eaba16f7e3483c5
+  - name: registry.invalid/frontend
+    newName: docker.io/abdo202/food-rescue-frontend
+    digest: sha256:ada6ed9d0d393deaf4be5554589034559422fe5821040945fcc8e2def51ce4e8
+patches:
+  - target:
+      kind: ConfigMap
+      name: api-gateway
+    patch: '[{"op":"replace","path":"/data/CORS_ALLOWED_ORIGINS","value":"https://k3s-3.tail917879.ts.net"}]'
+  - target:
+      kind: ConfigMap
+      name: payment-service
+    patch: '[{"op":"replace","path":"/data/APP_FRONTEND_URL","value":"https://k3s-3.tail917879.ts.net"}]'
+  - target:
+      kind: ConfigMap
+      name: notification-service
+    patch: '[{"op":"replace","path":"/data/SPRING_MAIL_HOST","value":"smtp.gmail.com"}]'

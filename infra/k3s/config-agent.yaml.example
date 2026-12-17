@@ -11,8 +11,9 @@ node-name: __NODE_NAME__
 # IP Tailscale de ce nœud (tailscale ip -4)
 node-ip: "__NODE_IP__"
 
-# Cilium remplace kube-proxy : l'option doit aussi être active sur les agents
-disable-kube-proxy: true
+# kube-proxy : NE PAS mettre « disable-kube-proxy » ici. C'est une option du server uniquement
+# (k3s agent la refuse et redémarre en boucle). Les agents reçoivent ce réglage du server
+# (config-server.yaml.example) : aucun kube-proxy ne tourne, Cilium le remplace sur tous les nœuds.
 
 # Placement : les microservices et le frontend tournent sur les agents
 node-label:

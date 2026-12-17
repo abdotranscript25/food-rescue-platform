@@ -87,7 +87,8 @@ Le script :
 - vérifie que Tailscale est connecté et que k3s-1 répond sur le port 6443 ;
 - demande le jeton **sans l'afficher** ;
 - écrit `/etc/rancher/k3s/config.yaml` (droits 600) à partir de `infra/k3s/config-agent.yaml.example` :
-  nom du nœud, IP Tailscale, `disable-kube-proxy: true` (Cilium remplace kube-proxy), label `foodrescue/role=app` ;
+  nom du nœud, IP Tailscale, label `foodrescue/role=app` (pas de `disable-kube-proxy` : option du server
+  uniquement, transmise aux agents ; l'ajouter sur un agent le fait redémarrer en boucle) ;
 - installe l'agent K3s dans la version demandée.
 
 Vérifier sur l'agent :

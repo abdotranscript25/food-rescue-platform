@@ -1,0 +1,5 @@
+# Fichiers lus dans des conteneurs Linux : fins de ligne LF obligatoires,
+# sinon les continuations "\" de ModSecurity et le script bash cassent sur une copie Windows.
+*.conf text eol=lf
+*.sh   text eol=lf
+*.yml  text eol=lf

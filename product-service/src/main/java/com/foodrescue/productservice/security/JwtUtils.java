@@ -42,8 +42,9 @@ public class JwtUtils {
 
     public boolean validateJwtToken(String authToken) {
         try {
-            Jwts.parserBuilder().setSigningKey(getSigningKey()).build().parseClaimsJws(authToken);
-            return true;
+            Claims claims = Jwts.parserBuilder().setSigningKey(getSigningKey()).build().parseClaimsJws(authToken).getBody();
+            // Jeton « partiel » (mot de passe validé, code MFA pas encore saisi) : refusé (SCRUM-63)
+            return !Boolean.TRUE.equals(claims.get("mfa_pending", Boolean.class));
         } catch (Exception e) {
             return false;
         }

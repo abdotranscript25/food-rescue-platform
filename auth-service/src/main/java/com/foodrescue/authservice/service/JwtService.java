@@ -58,6 +58,9 @@ public class JwtService {
         Map<String, Object> extraClaims = new HashMap<>();
         extraClaims.put("auth_time", authTimeMillis);
         extraClaims.put("userId", user.getId()); // Injection de l'UUID dans le JWT
+        // Nom affiché (avis clients) : le service qui le lit n'a plus à croire le nom envoyé par le navigateur (SCRUM-63)
+        extraClaims.put("name", ((user.getFirstName() == null ? "" : user.getFirstName()) + " "
+                + (user.getLastName() == null ? "" : user.getLastName())).trim());
         extraClaims.put("roles", user.getAuthorities().stream()
                 .map(org.springframework.security.core.GrantedAuthority::getAuthority)
                 .collect(java.util.stream.Collectors.toList()));

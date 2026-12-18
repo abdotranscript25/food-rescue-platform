@@ -1,10 +1,16 @@
 package com.foodrescue.paymentservice.security;
 
+import io.jsonwebtoken.Jwts;
+import io.jsonwebtoken.io.Decoders;
+import io.jsonwebtoken.security.Keys;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.test.util.ReflectionTestUtils;
 
+import java.util.List;
+
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -41,5 +47,22 @@ class JwtUtilsSecretTest {
     void accepteUnSecretFort() {
         assertDoesNotThrow(() -> creer(SECRET_FORT, true).validateSecret());
         assertDoesNotThrow(() -> creer(JwtUtils.DEFAULT_SECRET, false).validateSecret());
+    }
+
+    @Test
+    @DisplayName("Jeton partiel (MFA non terminée) refusé, jeton complet accepté")
+    void refuseLeJetonPartiel() {
+        JwtUtils service = creer(SECRET_FORT, true);
+
+        assertTrue(service.validateToken(jeton(false)));
+        assertFalse(service.validateToken(jeton(true)));
+    }
+
+    private String jeton(boolean partiel) {
+        var builder = Jwts.builder().claim("sub", "user@test.com").claim("roles", List.of("ROLE_CONSUMER"));
+        if (partiel) {
+            builder.claim("mfa_pending", true);
+        }
+        return builder.signWith(Keys.hmacShaKeyFor(Decoders.BASE64.decode(SECRET_FORT))).compact();
     }
 }

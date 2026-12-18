@@ -16,6 +16,9 @@ import com.stripe.model.EventDataObjectDeserializer;
 import com.stripe.model.checkout.Session;
 import com.stripe.net.Webhook;
 import com.stripe.param.checkout.SessionCreateParams;
+import io.jsonwebtoken.Jwts;
+import io.jsonwebtoken.io.Decoders;
+import io.jsonwebtoken.security.Keys;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -23,6 +26,7 @@ import org.mockito.MockedStatic;
 import org.mockito.Mockito;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
@@ -32,7 +36,9 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
 import java.math.BigDecimal;
+import java.util.Date;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
@@ -71,6 +77,24 @@ class PaymentControllerTest {
     @MockitoBean
     private RabbitTemplate rabbitTemplate;
     // ⬆️ FIN
+
+    @Value("${jwt.secret}")
+    private String jwtSecret;
+
+    // Vrai jeton signé, comme ceux d'auth-service : l'identité et les rôles passent par le vrai filtre JWT
+    private String bearer(String userId, String role) {
+        return "Bearer " + Jwts.builder().subject(userId + "@test.com")
+                .claim("userId", userId).claim("name", "Alice Test").claim("roles", List.of(role))
+                .expiration(new Date(System.currentTimeMillis() + 60_000))
+                .signWith(Keys.hmacShaKeyFor(Decoders.BASE64.decode(jwtSecret))).compact();
+    }
+
+    private String partialBearer(String userId) {
+        return "Bearer " + Jwts.builder().subject(userId + "@test.com")
+                .claim("userId", userId).claim("mfa_pending", true)
+                .expiration(new Date(System.currentTimeMillis() + 60_000))
+                .signWith(Keys.hmacShaKeyFor(Decoders.BASE64.decode(jwtSecret))).compact();
+    }
 
     @BeforeEach
     void setUp() {
@@ -116,7 +140,6 @@ class PaymentControllerTest {
     // ==========================================
 
     @Test
-    @WithMockUser(username = "user@test.com")
     @DisplayName("POST /api/payments : doit traiter le paiement")
     void processPayment_shouldReturnPayment() throws Exception {
         when(reservationClient.getReservationById(anyLong())).thenReturn(reservation("CONFIRMED"));
@@ -128,6 +151,7 @@ class PaymentControllerTest {
             mockedSession.when(() -> Session.create(any(SessionCreateParams.class))).thenReturn(mockSession);
 
             mockMvc.perform(post("/api/payments")
+                        .header("Authorization", bearer("consumer-123", "ROLE_CONSUMER"))
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(objectMapper.writeValueAsString(paymentRequest(10L))))
                     .andExpect(status().isOk())
@@ -151,7 +175,6 @@ class PaymentControllerTest {
     }
 
     @Test
-    @WithMockUser(username = "user@test.com")
     @DisplayName("POST /api/payments : erreur Feign → 500")
     void processPayment_shouldReturn500IfFeignFails() throws Exception {
         when(reservationClient.getReservationById(anyLong())).thenThrow(new RuntimeException("Service down"));
@@ -160,18 +183,19 @@ class PaymentControllerTest {
         request.put("reservationId", 1L);
 
         mockMvc.perform(post("/api/payments")
+                        .header("Authorization", bearer("consumer-123", "ROLE_CONSUMER"))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(request)))
                 .andExpect(status().isInternalServerError());
     }
 
     @Test
-    @WithMockUser(username = "user@test.com")
     @DisplayName("POST /api/payments : réservation annulée → 409 avec message")
     void processPayment_shouldReturn409ForCancelledReservation() throws Exception {
         when(reservationClient.getReservationById(anyLong())).thenReturn(reservation("CANCELLED"));
 
         mockMvc.perform(post("/api/payments")
+                        .header("Authorization", bearer("consumer-123", "ROLE_CONSUMER"))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(paymentRequest(10L))))
                 .andExpect(status().isConflict())
@@ -179,7 +203,6 @@ class PaymentControllerTest {
     }
 
     @Test
-    @WithMockUser(username = "user@test.com")
     @DisplayName("POST /api/payments : paiement déjà existant → 409 avec message")
     void processPayment_shouldReturn409ForDuplicatePayment() throws Exception {
         when(reservationClient.getReservationById(anyLong())).thenReturn(reservation("CONFIRMED"));
@@ -188,6 +211,7 @@ class PaymentControllerTest {
                 .currency("MAD").status(PaymentStatus.PENDING).paymentMethod("CARD").stripeSessionId("cs_1").build());
 
         mockMvc.perform(post("/api/payments")
+                        .header("Authorization", bearer("consumer-123", "ROLE_CONSUMER"))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(paymentRequest(10L))))
                 .andExpect(status().isConflict())
@@ -199,24 +223,22 @@ class PaymentControllerTest {
     // ==========================================
 
     @Test
-    @WithMockUser(username = "user@test.com")
     @DisplayName("GET /api/payments/reservation/{id} : doit retourner le paiement")
     void getByReservation_shouldReturnPayment() throws Exception {
         Payment payment = Payment.builder()
-                .reservationId(20L).clientId("300").amount(99.0)
+                .reservationId(20L).clientId("consumer-123").amount(99.0)
                 .currency("MAD").status(PaymentStatus.SUCCESS).paymentMethod("PAYPAL").build();
         paymentRepository.save(payment);
 
-        mockMvc.perform(get("/api/payments/reservation/20"))
+        mockMvc.perform(get("/api/payments/reservation/20").header("Authorization", bearer("consumer-123", "ROLE_CONSUMER")))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.reservationId").value(20));
     }
 
     @Test
-    @WithMockUser(username = "user@test.com")
     @DisplayName("GET /api/payments/reservation/{id} : non trouvé → 404")
     void getByReservation_shouldReturn404IfNotFound() throws Exception {
-        mockMvc.perform(get("/api/payments/reservation/999"))
+        mockMvc.perform(get("/api/payments/reservation/999").header("Authorization", bearer("consumer-123", "ROLE_CONSUMER")))
                 .andExpect(status().isNotFound());
     }
 
@@ -365,5 +387,63 @@ class PaymentControllerTest {
 
             assertEquals(PaymentStatus.PENDING, paymentRepository.findByReservationId(1L).get().getStatus());
         }
+    }
+
+    // ==========================================
+    // Contrôle d'accès (SCRUM-63)
+    // ==========================================
+
+    @Test
+    @DisplayName("POST /api/payments : payer la réservation d'un autre → 403, sans Stripe ni annulation")
+    void processPayment_shouldRefuseOtherUsers() throws Exception {
+        when(reservationClient.getReservationById(anyLong())).thenReturn(reservation("CONFIRMED"));
+
+        // Le marchand passe le contrôle de reservation-service ; le clientId envoyé ne doit rien changer
+        Map<String, Object> request = paymentRequest(10L);
+        request.put("clientId", "consumer-123");
+        mockMvc.perform(post("/api/payments")
+                        .header("Authorization", bearer("merchant-9", "ROLE_MERCHANT"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isForbidden());
+
+        verify(reservationClient, never()).cancelReservation(anyLong());
+        assertEquals(0, paymentRepository.count());
+    }
+
+    @Test
+    @DisplayName("GET paiement : autre client, livreur, jeton partiel, anonyme → 403 ; admin → 200")
+    void getByReservation_shouldOnlyAllowOwnerOrAdmin() throws Exception {
+        paymentRepository.save(Payment.builder()
+                .reservationId(20L).clientId("consumer-123").amount(99.0)
+                .currency("MAD").status(PaymentStatus.SUCCESS).paymentMethod("CARD").build());
+
+        for (String token : List.of(bearer("consumer-999", "ROLE_CONSUMER"), bearer("consumer-123", "ROLE_DRIVER"),
+                partialBearer("consumer-123"))) {
+            mockMvc.perform(get("/api/payments/reservation/20").header("Authorization", token))
+                    .andExpect(status().isForbidden());
+        }
+        mockMvc.perform(get("/api/payments/reservation/20")).andExpect(status().isForbidden());
+        mockMvc.perform(get("/api/payments/reservation/20").header("Authorization", bearer("admin-1", "ROLE_ADMIN")))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    @WithMockUser(username = "client@test.com", roles = "CONSUMER")
+    @DisplayName("Paiement : appelant non identifiable par un jeton → 403 en lecture comme en création")
+    void payments_shouldRefuseUnidentifiedCaller() throws Exception {
+        when(reservationClient.getReservationById(anyLong())).thenReturn(reservation("CONFIRMED"));
+        paymentRepository.save(Payment.builder()
+                .reservationId(20L).clientId("consumer-123").amount(99.0)
+                .currency("MAD").status(PaymentStatus.SUCCESS).paymentMethod("CARD").build());
+
+        mockMvc.perform(get("/api/payments/reservation/20")).andExpect(status().isForbidden());
+        mockMvc.perform(get("/api/payments/reservation/20").header("Authorization", "Basic abc"))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(post("/api/payments")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(paymentRequest(10L))))
+                .andExpect(status().isForbidden());
+        assertEquals(1, paymentRepository.count());
     }
 }

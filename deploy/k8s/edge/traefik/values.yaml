@@ -6,6 +6,21 @@
 #   helm upgrade --install traefik-internal traefik --repo https://traefik.github.io/charts --version 42.4.3 \
 #     --namespace foodrescue-edge --skip-crds -f deploy/k8s/edge/traefik/values.yaml
 # --skip-crds : seul le fournisseur Ingress standard est utilisé, pas les ressources propres à Traefik.
+#
+# Droits Kubernetes de Traefik (voir extraObjects en bas) : écrits à la main au lieu de ceux du chart.
+# - Le ClusterRole du chart lit les Secrets de TOUS les namespaces (dont postgres-credentials de foodrescue-infra).
+# - Le mode « rbac.namespaced: true » du chart supprime ce ClusterRole, mais il ajoute aussi
+#   --providers.kubernetesingress.disableClusterScopeResources=true : Traefik ne lit alors plus les IngressClass et
+#   ignore tout Ingress qui utilise spec.ingressClassName (code de Traefik v3.7, shouldProcessIngress), donc
+#   l'Ingress foodrescue-internal de la recette répondrait 404.
+# Ici : un Role dans foodrescue-app seulement (Ingress, Services, EndpointSlices, Secrets de ce namespace) et un
+# ClusterRole limité à la lecture des IngressClass et des nœuds (aucun Secret). Aucun droit dans foodrescue-infra.
+
+image:
+  # Traefik v3.7.20 (version du chart 42.4.3), figé par empreinte
+  digest: sha256:8301d6f60957a422f98918aacf2b01482abde3e74ead3719aabdb7c64045fe28
+# Version de l'image, que le chart ne peut pas déduire de l'empreinte
+versionOverride: v3.7.20
 
 deployment:
   replicas: 1
@@ -34,30 +49,37 @@ gateway:
 gatewayClass:
   enabled: false
 
-# Ni tableau de bord ni API d'administration exposés
+# Ni tableau de bord ni API d'administration
+api:
+  dashboard: false
 ingressRoute:
   dashboard:
     enabled: false
   healthcheck:
     enabled: false
 
+# Pas de métriques Prometheus exposées (pas de port 9100)
+metrics:
+  prometheus: null
+
 ports:
+  # Port interne de Traefik : sert uniquement à la sonde /ping du kubelet, jamais publié dans le Service
+  traefik:
+    expose:
+      default: false
+  # Seul point d'entrée : HTTP, appelé par le WAF
   web:
     # Le WAF transmet l'adresse du client dans X-Forwarded-For : on ne fait confiance qu'aux pods du cluster
     forwardedHeaders:
       trustedIPs: ["10.42.0.0/16"]
-  websecure:
-    # Le HTTPS est terminé avant le WAF : pas de second point d'entrée HTTPS
-    expose:
-      default: false
+  # Le HTTPS est terminé avant le WAF : pas de second point d'entrée
+  websecure: null
+  # Pas de point d'entrée des métriques
+  metrics: null
 
 service:
   spec:
     type: ClusterIP
-
-# Tableau de bord désactivé (en plus de l'absence d'IngressRoute)
-api:
-  dashboard: false
 
 accessLog:
   enabled: true
@@ -73,3 +95,66 @@ resources:
     memory: 64Mi
   limits:
     memory: 256Mi
+
+# Droits du chart désactivés : remplacés par ceux d'extraObjects
+rbac:
+  enabled: false
+
+extraObjects:
+  # Lecture, dans foodrescue-app uniquement, de ce que le fournisseur Ingress de Traefik surveille.
+  # Les Secrets sont lus par Traefik pour les certificats TLS des Ingress ; il refuse de démarrer sans ce droit.
+  - apiVersion: rbac.authorization.k8s.io/v1
+    kind: Role
+    metadata:
+      name: traefik-internal
+      namespace: foodrescue-app
+    rules:
+      - apiGroups: [""]
+        resources: [services, secrets]
+        verbs: [get, list, watch]
+      - apiGroups: [discovery.k8s.io]
+        resources: [endpointslices]
+        verbs: [list, watch]
+      - apiGroups: [networking.k8s.io]
+        resources: [ingresses]
+        verbs: [get, list, watch]
+      - apiGroups: [networking.k8s.io]
+        resources: [ingresses/status]
+        verbs: [update]
+  - apiVersion: rbac.authorization.k8s.io/v1
+    kind: RoleBinding
+    metadata:
+      name: traefik-internal
+      namespace: foodrescue-app
+    roleRef:
+      apiGroup: rbac.authorization.k8s.io
+      kind: Role
+      name: traefik-internal
+    subjects:
+      - kind: ServiceAccount
+        name: traefik-internal
+        namespace: foodrescue-edge
+  # Ressources du cluster nécessaires au fournisseur Ingress : IngressClass et nœuds, en lecture, sans aucun Secret
+  - apiVersion: rbac.authorization.k8s.io/v1
+    kind: ClusterRole
+    metadata:
+      name: traefik-internal-foodrescue-edge
+    rules:
+      - apiGroups: [networking.k8s.io]
+        resources: [ingressclasses]
+        verbs: [get, list, watch]
+      - apiGroups: [""]
+        resources: [nodes]
+        verbs: [get, list, watch]
+  - apiVersion: rbac.authorization.k8s.io/v1
+    kind: ClusterRoleBinding
+    metadata:
+      name: traefik-internal-foodrescue-edge
+    roleRef:
+      apiGroup: rbac.authorization.k8s.io
+      kind: ClusterRole
+      name: traefik-internal-foodrescue-edge
+    subjects:
+      - kind: ServiceAccount
+        name: traefik-internal
+        namespace: foodrescue-edge

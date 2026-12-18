@@ -1,4 +1,4 @@
-# Services internes uniquement dans foodrescue-app et foodrescue-infra (SCRUM-77, revue de sécurité)
+# Services internes uniquement dans foodrescue-app, foodrescue-infra et foodrescue-edge (SCRUM-77, SCRUM-58)
 #
 # Risque couvert : Argo CD (AppProject foodrescue-app) et les comptes OPS limités (rôle admin, SCRUM-72) peuvent
 # créer des Services. Un Service NodePort ou LoadBalancer (ServiceLB de K3s) ouvrirait un port sur toutes les
@@ -6,8 +6,10 @@
 # d'intercepter du trafic (CVE-2020-8554). Le contrôle se fait dans l'API Kubernetes : il s'applique à tout le
 # monde, quel que soit l'outil (Argo CD, kubectl, CI).
 #
-# Seuls les Services ClusterIP (y compris headless) sont acceptés. L'exposition publique passera par l'entrée
-# du cluster protégée par le WAF, hors de ces namespaces.
+# Seuls les Services ClusterIP (y compris headless) sont acceptés, sans exception, même dans foodrescue-edge :
+# le WAF n'a pas besoin de NodePort ni de LoadBalancer. Il est publié sur le tailnet par « tailscale serve » sur
+# k3s-3, qui écoute uniquement sur l'interface Tailscale et transmet au Service ClusterIP du WAF
+# (deploy/k8s/edge/README.md). Ni Traefik ni le WAF ne peuvent donc être exposés sur le réseau local.
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicy
 metadata:
@@ -38,4 +40,4 @@ spec:
       matchExpressions:
         - key: kubernetes.io/metadata.name
           operator: In
-          values: ["foodrescue-app", "foodrescue-infra"]
+          values: ["foodrescue-app", "foodrescue-infra", "foodrescue-edge"]

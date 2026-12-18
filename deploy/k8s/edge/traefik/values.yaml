@@ -1,0 +1,75 @@
+# Traefik interne (SCRUM-58) : contrôleur d'entrée derrière le WAF, classe d'Ingress « traefik-internal ».
+# Rôle : router les requêtes déjà filtrées par le WAF, d'après l'Ingress de deploy/k8s/apps (« /api » -> api-gateway,
+# « / » -> frontend). Il n'est joignable que depuis le WAF (Service ClusterIP + Network Policies), jamais de l'extérieur.
+#
+# Installation par l'administrateur du cluster (chart officiel, version figée) :
+#   helm upgrade --install traefik-internal traefik --repo https://traefik.github.io/charts --version 42.4.3 \
+#     --namespace foodrescue-edge --skip-crds -f deploy/k8s/edge/traefik/values.yaml
+# --skip-crds : seul le fournisseur Ingress standard est utilisé, pas les ressources propres à Traefik.
+
+deployment:
+  replicas: 1
+
+# Classe d'Ingress dédiée, jamais la classe par défaut du cluster
+ingressClass:
+  enabled: true
+  isDefaultClass: false
+  name: traefik-internal
+
+providers:
+  # Uniquement les Ingress standard Kubernetes de la classe traefik-internal, dans foodrescue-app
+  kubernetesIngress:
+    enabled: true
+    ingressClass: traefik-internal
+    namespaces: [foodrescue-app]
+    publishedService:
+      enabled: false
+  kubernetesCRD:
+    enabled: false
+  kubernetesGateway:
+    enabled: false
+
+gateway:
+  enabled: false
+gatewayClass:
+  enabled: false
+
+# Ni tableau de bord ni API d'administration exposés
+ingressRoute:
+  dashboard:
+    enabled: false
+  healthcheck:
+    enabled: false
+
+ports:
+  web:
+    # Le WAF transmet l'adresse du client dans X-Forwarded-For : on ne fait confiance qu'aux pods du cluster
+    forwardedHeaders:
+      trustedIPs: ["10.42.0.0/16"]
+  websecure:
+    # Le HTTPS est terminé avant le WAF : pas de second point d'entrée HTTPS
+    expose:
+      default: false
+
+service:
+  spec:
+    type: ClusterIP
+
+# Tableau de bord désactivé (en plus de l'absence d'IngressRoute)
+api:
+  dashboard: false
+
+accessLog:
+  enabled: true
+  format: json
+  fields:
+    headers:
+      # Pas d'en-têtes dans le journal d'accès (Cookie, Authorization)
+      defaultMode: drop
+
+resources:
+  requests:
+    cpu: 50m
+    memory: 64Mi
+  limits:
+    memory: 256Mi

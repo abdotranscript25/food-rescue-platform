@@ -1,0 +1,20 @@
+# Accès OPS au namespace de l'entrée foodrescue-edge (SCRUM-58)
+# Même principe que ops-foodrescue-app.yaml : rôle standard « admin » limité à ce seul namespace, pour déployer et
+# régler le WAF. Pod Security « restricted » sur le namespace (deploy/k8s/edge/namespace.yaml).
+# Le contrôleur Traefik (ClusterRole, IngressClass) reste installé par l'administrateur du cluster.
+#
+# Appliqué par l'administrateur du cluster, après deploy/k8s/edge/namespace.yaml :
+#   kubectl apply -f deploy/k8s/security/rbac/ops-foodrescue-edge.yaml
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: ops-malak-admin
+  namespace: foodrescue-edge
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: admin
+subjects:
+  - kind: ServiceAccount
+    name: ops-malak
+    namespace: foodrescue-access

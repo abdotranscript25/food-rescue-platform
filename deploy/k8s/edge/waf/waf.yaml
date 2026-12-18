@@ -1,0 +1,113 @@
+# WAF ModSecurity + OWASP CRS sur le cluster (SCRUM-58)
+# Même image et mêmes réglages que la preuve de concept locale (docker-compose.waf.yml, 21/21 tests).
+# Le WAF transmet les requêtes autorisées au Traefik interne (deploy/k8s/edge/traefik), qui route vers l'application.
+# Le pod est placé sur k3s-3 : « tailscale serve » y termine le HTTPS (certificat Tailscale) et lui passe le trafic.
+#
+# Appliqué avec kustomize (génère aussi la ConfigMap des exceptions depuis exclusions-avant-crs.conf) :
+#   kubectl apply -k deploy/k8s/edge/waf
+apiVersion: v1
+kind: Service
+metadata:
+  name: waf
+  namespace: foodrescue-edge
+  labels:
+    app.kubernetes.io/name: waf
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: waf
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: waf
+  namespace: foodrescue-edge
+  labels:
+    app.kubernetes.io/name: waf
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: waf
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: waf
+    spec:
+      # Le HTTPS du tailnet arrive sur k3s-3 : le WAF tourne sur ce nœud
+      nodeSelector:
+        kubernetes.io/hostname: k3s-3
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 101      # utilisateur nginx de l'image
+        runAsGroup: 101
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: waf
+          # Image officielle CRS 4 LTS, version figée par empreinte (identique au Compose local)
+          image: owasp/modsecurity-crs:4.25.2-nginx-202611300311-lts@sha256:39d4a4efbba75bcab738048b1a3c4bf6253f9bf69dda5b704c9ef91b16ec7962
+          ports:
+            - name: http
+              containerPort: 8080
+          env:
+            - name: BACKEND
+              value: http://traefik-internal.foodrescue-edge.svc.cluster.local:80
+            # DetectionOnly pendant les tests des vrais parcours, puis On avant toute ouverture aux utilisateurs
+            - name: MODSEC_RULE_ENGINE
+              value: DetectionOnly
+            - name: BLOCKING_PARANOIA
+              value: "1"
+            - name: ANOMALY_INBOUND
+              value: "5"
+            - name: ANOMALY_OUTBOUND
+              value: "4"
+            - name: ALLOWED_METHODS
+              value: GET HEAD POST PUT PATCH DELETE OPTIONS
+            # Journal d'audit sans en-têtes de requête (Cookie, Authorization), ni corps, ni Set-Cookie
+            - name: MODSEC_AUDIT_ENGINE
+              value: RelevantOnly
+            - name: MODSEC_AUDIT_LOG_FORMAT
+              value: JSON
+            - name: MODSEC_AUDIT_LOG_PARTS
+              value: AHZ
+            - name: SERVER_TOKENS
+              value: "off"
+            # Adresse réelle du client : transmise par tailscale serve (hôte k3s-3) dans X-Forwarded-For
+            - name: REAL_IP_HEADER
+              value: X-Forwarded-For
+            - name: SET_REAL_IP_FROM
+              value: 10.42.0.0/16
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: exclusions
+              mountPath: /etc/modsecurity.d/owasp-crs/rules/REQUEST-900-EXCLUSION-RULES-BEFORE-CRS.conf
+              subPath: exclusions-avant-crs.conf
+              readOnly: true
+          readinessProbe:
+            tcpSocket:
+              port: http
+            periodSeconds: 10
+          livenessProbe:
+            tcpSocket:
+              port: http
+            periodSeconds: 20
+            failureThreshold: 3
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              memory: 512Mi
+      volumes:
+        - name: exclusions
+          configMap:
+            name: waf-exclusions

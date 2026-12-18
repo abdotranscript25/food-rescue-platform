@@ -1,0 +1,86 @@
+# Network Policies du namespace foodrescue-edge (SCRUM-58)
+#
+# Chaîne autorisée : tailscale serve (hôte k3s-3) -> WAF -> Traefik interne -> api-gateway / frontend.
+# - le WAF ne parle qu'à Traefik ;
+# - Traefik n'accepte que le WAF, et ne joint que api-gateway et frontend (plus l'API Kubernetes pour lire les Ingress) ;
+# - tout le reste est refusé.
+# Les règles qui visent l'hôte, l'API Kubernetes et le DNS sont des règles Cilium : cilium-edge.yaml.
+#
+# Application (OPS de foodrescue-edge, APRÈS cilium-edge.yaml, sinon le DNS des pods est coupé) :
+#   kubectl apply -f deploy/k8s/security/network-policies/foodrescue-edge.yaml
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: refus-par-defaut
+  namespace: foodrescue-edge
+spec:
+  podSelector: {}
+  policyTypes: ["Ingress", "Egress"]
+---
+# WAF -> Traefik (entrée « web », port 8000 du pod)
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: waf-sortie-vers-traefik
+  namespace: foodrescue-edge
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: waf
+  policyTypes: ["Egress"]
+  egress:
+    - to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: traefik
+              app.kubernetes.io/instance: traefik-internal-foodrescue-edge
+      ports:
+        - port: 8000
+          protocol: TCP
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: traefik-entree-depuis-waf
+  namespace: foodrescue-edge
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: traefik
+      app.kubernetes.io/instance: traefik-internal-foodrescue-edge
+  policyTypes: ["Ingress"]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: waf
+      ports:
+        - port: 8000
+          protocol: TCP
+---
+# Traefik -> api-gateway et frontend (l'entrée correspondante est « entree-depuis-traefik » dans foodrescue-app.yaml)
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: traefik-sortie-vers-application
+  namespace: foodrescue-edge
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: traefik
+      app.kubernetes.io/instance: traefik-internal-foodrescue-edge
+  policyTypes: ["Egress"]
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: foodrescue-app
+          podSelector:
+            matchExpressions:
+              - key: app.kubernetes.io/name
+                operator: In
+                values: [api-gateway, frontend]
+      ports:
+        - port: 8080
+          protocol: TCP

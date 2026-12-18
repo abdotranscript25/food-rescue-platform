@@ -48,7 +48,7 @@ spec:
               - method: GET
                 path: "/api/offers/merchant/[^/]+"
               - method: PUT
-                path: "/api/offers/[^/]+/(decrement|increment)"
+                path: "/api/offers/[^/]+/(decrement|increment)([?].*)?"   # ?quantity=N envoyé par le client Feign
     - fromEndpoints:
         - matchLabels:
             app.kubernetes.io/name: payment-service

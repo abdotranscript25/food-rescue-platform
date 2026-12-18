@@ -200,4 +200,39 @@ class ReviewControllerTest {
         }
         assertEquals(0, reviewRepository.count());
     }
+
+    @Test
+    @WithMockUser(username = "client@test.com", roles = "CONSUMER")
+    @DisplayName("POST /api/reviews : auteur non identifiable par un jeton → 401, rien n'est enregistré")
+    void createReview_shouldRefuseUnidentifiedAuthor() throws Exception {
+        mockMvc.perform(post("/api/reviews")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(validReview())))
+                .andExpect(status().isUnauthorized());
+        mockMvc.perform(post("/api/reviews")
+                        .header("Authorization", "Basic abc")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(validReview())))
+                .andExpect(status().isUnauthorized());
+        assertEquals(0, reviewRepository.count());
+    }
+
+    @Test
+    @DisplayName("POST /api/reviews : jeton sans nom ou avec un nom vide → « Client », jamais le nom envoyé")
+    void createReview_shouldUseDefaultNameWhenTokenHasNone() throws Exception {
+        ReviewDto dto = validReview();
+        dto.setClientName("Victime");
+        for (String name : new String[]{null, " "}) {
+            String token = "Bearer " + Jwts.builder().subject("client-1@test.com")
+                    .claim("userId", "client-1").claim("name", name).claim("roles", List.of("ROLE_CONSUMER"))
+                    .expiration(new Date(System.currentTimeMillis() + 60_000))
+                    .signWith(Keys.hmacShaKeyFor(Decoders.BASE64.decode(jwtSecret))).compact();
+            mockMvc.perform(post("/api/reviews")
+                            .header("Authorization", token)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(objectMapper.writeValueAsString(dto)))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.clientName").value("Client"));
+        }
+    }
 }

@@ -30,6 +30,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
+import org.springframework.security.test.context.support.WithMockUser;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
@@ -425,5 +426,24 @@ class PaymentControllerTest {
         mockMvc.perform(get("/api/payments/reservation/20")).andExpect(status().isForbidden());
         mockMvc.perform(get("/api/payments/reservation/20").header("Authorization", bearer("admin-1", "ROLE_ADMIN")))
                 .andExpect(status().isOk());
+    }
+
+    @Test
+    @WithMockUser(username = "client@test.com", roles = "CONSUMER")
+    @DisplayName("Paiement : appelant non identifiable par un jeton → 403 en lecture comme en création")
+    void payments_shouldRefuseUnidentifiedCaller() throws Exception {
+        when(reservationClient.getReservationById(anyLong())).thenReturn(reservation("CONFIRMED"));
+        paymentRepository.save(Payment.builder()
+                .reservationId(20L).clientId("consumer-123").amount(99.0)
+                .currency("MAD").status(PaymentStatus.SUCCESS).paymentMethod("CARD").build());
+
+        mockMvc.perform(get("/api/payments/reservation/20")).andExpect(status().isForbidden());
+        mockMvc.perform(get("/api/payments/reservation/20").header("Authorization", "Basic abc"))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(post("/api/payments")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(paymentRequest(10L))))
+                .andExpect(status().isForbidden());
+        assertEquals(1, paymentRepository.count());
     }
 }

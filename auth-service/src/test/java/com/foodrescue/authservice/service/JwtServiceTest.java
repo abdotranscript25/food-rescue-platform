@@ -3,6 +3,9 @@ package com.foodrescue.authservice.service;
 import com.foodrescue.authservice.entity.Role;
 import com.foodrescue.authservice.entity.User;
 import com.foodrescue.authservice.entity.UserStatus;
+import io.jsonwebtoken.Jwts;
+import io.jsonwebtoken.io.Decoders;
+import io.jsonwebtoken.security.Keys;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -103,5 +106,20 @@ class JwtServiceTest {
         ReflectionTestUtils.setField(jwtService, "strictSecrets", false);
         ReflectionTestUtils.setField(jwtService, "secretKey", JwtService.DEFAULT_SECRET);
         assertDoesNotThrow(() -> jwtService.validateSecret());
+    }
+
+    @Test
+    @DisplayName("name : nom complet dans le jeton, sans « null » quand le prénom ou le nom manque")
+    void nameClaimShouldHandleMissingParts() {
+        assertEquals("Alice Test", nameIn(jwtService.generateToken(user)));
+        user.setFirstName(null);
+        assertEquals("Test", nameIn(jwtService.generateToken(user)));
+        user.setLastName(null);
+        assertEquals("", nameIn(jwtService.generateToken(user)));
+    }
+
+    private String nameIn(String token) {
+        return Jwts.parser().verifyWith(Keys.hmacShaKeyFor(Decoders.BASE64.decode(STRONG_SECRET))).build()
+                .parseSignedClaims(token).getPayload().get("name", String.class);
     }
 }

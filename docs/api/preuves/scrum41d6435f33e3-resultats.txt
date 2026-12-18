@@ -1,0 +1,50 @@
+SCRUM-41 | 2026-12-17T17:40:54 | scrum41d6435f33e3
+Gateway demandee sur 127.0.0.1:50185
+Demarrage de 11 conteneurs temporaires. Telechargement des images manquantes si necessaire.
+sha256:ebf2a987a2dd50340ce4eedc6389f730d0287920f2503941c125ffcf3241d828  user-service
+sha256:e582c0bc7766f3342496d8485efb5a1df782b5ce3886ad017e2eaae442311f69  rabbitmq
+sha256:5ec90220cbcdbb8779d427918e0e4ad674f6f8c416aeb31c309cb606b2fa65f8  api-gateway
+sha256:86ddbb3c581a4afb67052548f7de478660cf9316b11e621af4857fd750792f34  auth-service
+sha256:fe03a7605299a34ddf5e4f285dff78c3d7190a576b3c6b46f2fcff69f4bffd54  postgres-products
+sha256:891ba5162da32ad4f0b35219487ade5f377564008e6439928891cacb5348f64a  eureka-server
+sha256:623c1caea6437238e144ddbf51f540e27e27b29a67bdda40303ad0b39f8ecbec  product-service
+sha256:fe03a7605299a34ddf5e4f285dff78c3d7190a576b3c6b46f2fcff69f4bffd54  postgres-offers
+sha256:579d9ffe2079f6ad57e323b4330fd5b052ad77d70206456eaa9985dbac132d1a  offer-service
+sha256:fe03a7605299a34ddf5e4f285dff78c3d7190a576b3c6b46f2fcff69f4bffd54  postgres-auth
+sha256:fe03a7605299a34ddf5e4f285dff78c3d7190a576b3c6b46f2fcff69f4bffd54  postgres-users
+Gateway confirmee sur http://127.0.0.1:50185/api
+Attente de la Gateway et des routes Eureka (4 minutes maximum).
+Routes disponibles. Stabilisation Auth vers User (35 s).
+Inscription marchand | HTTP 200 | conforme=True
+Deconnexion marchand | HTTP 204 | conforme=True
+Inscription cliente A | HTTP 200 | conforme=True
+Liste initiale vide | HTTP 200 | conforme=True
+Moyenne initiale zero | HTTP 200 | conforme=True
+Note zero refusee | HTTP 400 | conforme=True
+Note six refusee | HTTP 400 | conforme=True
+Avis A quatre etoiles | HTTP 200 | conforme=True
+Moyenne apres A | HTTP 200 | conforme=True
+Deconnexion A | HTTP 204 | conforme=True
+Inscription client B | HTTP 200 | conforme=True
+Avis B cinq etoiles | HTTP 200 | conforme=True
+Deux avis distincts du marchand | HTTP 200 | conforme=True
+Moyenne finale 4.5 | HTTP 200 | conforme=True
+Deconnexion B | HTTP 204 | conforme=True
+Retour sur compte A | HTTP 200 | conforme=True
+Modification profil Auth | HTTP 200 | conforme=True
+Verification des deux noms | HTTP 200 | conforme=True
+Changement mot de passe | HTTP 200 | conforme=True
+Fermeture avant reconnexion | HTTP 204 | conforme=True
+Reconnexion nouveau mot de passe | HTTP 200 | conforme=True
+Initialisation MFA | HTTP 200 | conforme=True
+Activation MFA | HTTP 200 | conforme=True
+MFA active sur compte A | HTTP 200 | conforme=True
+Fermeture avant defi MFA | HTTP 204 | conforme=True
+Attente du prochain code MFA (31 secondes).
+Defi MFA sans cookie de session | HTTP 200 | conforme=True
+Session absente avant validation | HTTP 403 | conforme=True
+Validation MFA et cookie HttpOnly | HTTP 200 | conforme=True
+Profil apres MFA | HTTP 200 | conforme=True
+Deconnexion finale | HTTP 204 | conforme=True
+Bilan Review et Auth : 30/30 conformes sur 30 prevus.
+Environnement temporaire retire.

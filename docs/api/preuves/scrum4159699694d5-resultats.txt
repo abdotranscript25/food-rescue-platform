@@ -1,0 +1,51 @@
+SCRUM-41 | 2026-12-17T16:57:47 | scrum4159699694d5
+Gateway demandee sur 127.0.0.1:64237
+Demarrage de 11 conteneurs temporaires. Telechargement des images manquantes si necessaire.
+sha256:ebf2a987a2dd50340ce4eedc6389f730d0287920f2503941c125ffcf3241d828  user-service
+sha256:e582c0bc7766f3342496d8485efb5a1df782b5ce3886ad017e2eaae442311f69  rabbitmq
+sha256:5ec90220cbcdbb8779d427918e0e4ad674f6f8c416aeb31c309cb606b2fa65f8  api-gateway
+sha256:86ddbb3c581a4afb67052548f7de478660cf9316b11e621af4857fd750792f34  auth-service
+sha256:fe03a7605299a34ddf5e4f285dff78c3d7190a576b3c6b46f2fcff69f4bffd54  postgres-products
+sha256:891ba5162da32ad4f0b35219487ade5f377564008e6439928891cacb5348f64a  eureka-server
+sha256:623c1caea6437238e144ddbf51f540e27e27b29a67bdda40303ad0b39f8ecbec  product-service
+sha256:fe03a7605299a34ddf5e4f285dff78c3d7190a576b3c6b46f2fcff69f4bffd54  postgres-offers
+sha256:579d9ffe2079f6ad57e323b4330fd5b052ad77d70206456eaa9985dbac132d1a  offer-service
+sha256:fe03a7605299a34ddf5e4f285dff78c3d7190a576b3c6b46f2fcff69f4bffd54  postgres-auth
+sha256:fe03a7605299a34ddf5e4f285dff78c3d7190a576b3c6b46f2fcff69f4bffd54  postgres-users
+Gateway confirmee sur http://127.0.0.1:64237/api
+Attente de la Gateway et des routes Eureka (4 minutes maximum).
+Inscription marchand | HTTP 200 | conforme=True
+Image non valide | HTTP 400 | conforme=True
+POST image PNG | HTTP 201 | conforme=True
+GET image PNG | HTTP 200 | conforme=True
+Nom vide | HTTP 400 | conforme=True
+POST products | HTTP 201 | conforme=True
+GET produit et lien image | HTTP 200 | conforme=True
+GET products presence=True | HTTP 200 | conforme=True
+GET products/merchant/4c119005-9f28-4873-b0d1-5de3d2dac72f presence=True | HTTP 200 | conforme=True
+GET products/category/Boulangerie presence=True | HTTP 200 | conforme=True
+PUT produit | HTTP 200 | conforme=True
+Quantite zero | HTTP 400 | conforme=True
+POST offre DRAFT | HTTP 200 | conforme=True
+GET offers/available presence=False | HTTP 200 | conforme=True
+GET offers/my-offers presence=True | HTTP 200 | conforme=True
+GET offers/status/DRAFT presence=True | HTTP 200 | conforme=True
+PUT quantite et stock | HTTP 200 | conforme=True
+Publication AVAILABLE | HTTP 200 | conforme=True
+Double publication | HTTP 400 | conforme=True
+Deconnexion marchand | HTTP 204 | conforme=True
+Inscription consommateur | HTTP 200 | conforme=True
+GET offers presence=True | HTTP 200 | conforme=True
+GET offers/available presence=True | HTTP 200 | conforme=True
+GET offers/merchant/4c119005-9f28-4873-b0d1-5de3d2dac72f presence=True | HTTP 200 | conforme=True
+Detail consommateur | HTTP 200 | conforme=True
+Deconnexion consommateur | HTTP 204 | conforme=True
+Reconnexion marchand | HTTP 200 | conforme=True
+Annulation offre | HTTP 200 | conforme=True
+GET offers/available presence=False | HTTP 200 | conforme=True
+DELETE offre de test | HTTP 200 | conforme=True
+Offre absente | HTTP 404 | conforme=True
+DELETE produit de test | HTTP 204 | conforme=True
+Produit absent | HTTP 404 | conforme=True
+Bilan Product et Offer : 33/33 conformes sur 33 prevus.
+Environnement temporaire retire.

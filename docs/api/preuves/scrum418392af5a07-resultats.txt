@@ -1,0 +1,52 @@
+SCRUM-41 | 2026-12-17T17:48:16 | scrum418392af5a07
+Gateway demandee sur 127.0.0.1:50483
+Demarrage de 13 conteneurs temporaires. Telechargement des images manquantes si necessaire.
+sha256:891ba5162da32ad4f0b35219487ade5f377564008e6439928891cacb5348f64a  eureka-server
+sha256:5ec90220cbcdbb8779d427918e0e4ad674f6f8c416aeb31c309cb606b2fa65f8  api-gateway
+sha256:fe03a7605299a34ddf5e4f285dff78c3d7190a576b3c6b46f2fcff69f4bffd54  postgres-auth
+sha256:fe03a7605299a34ddf5e4f285dff78c3d7190a576b3c6b46f2fcff69f4bffd54  postgres-users
+sha256:fe03a7605299a34ddf5e4f285dff78c3d7190a576b3c6b46f2fcff69f4bffd54  postgres-products
+sha256:623c1caea6437238e144ddbf51f540e27e27b29a67bdda40303ad0b39f8ecbec  product-service
+sha256:ebf2a987a2dd50340ce4eedc6389f730d0287920f2503941c125ffcf3241d828  user-service
+sha256:4fb9422990d84932b84a7816ca5320ee4be629056e1ffd667f461251521f2e6f  reservation-service
+sha256:86ddbb3c581a4afb67052548f7de478660cf9316b11e621af4857fd750792f34  auth-service
+sha256:579d9ffe2079f6ad57e323b4330fd5b052ad77d70206456eaa9985dbac132d1a  offer-service
+sha256:e582c0bc7766f3342496d8485efb5a1df782b5ce3886ad017e2eaae442311f69  rabbitmq
+sha256:fe03a7605299a34ddf5e4f285dff78c3d7190a576b3c6b46f2fcff69f4bffd54  postgres-offers
+sha256:fe03a7605299a34ddf5e4f285dff78c3d7190a576b3c6b46f2fcff69f4bffd54  postgres-reservations
+Gateway confirmee sur http://127.0.0.1:50483/api
+Attente de la Gateway et des routes Eureka (4 minutes maximum).
+Routes disponibles. Stabilisation Auth vers User (35 s).
+Mode de test local : confirmation immediate sans paiement. Aucun appel Stripe.
+Inscription marchand | HTTP 200 | conforme=True
+Position marchand | HTTP 200 | conforme=True
+Produit | HTTP 201 | conforme=True
+Offre initiale | HTTP 200 | conforme=True
+Publication | HTTP 200 | conforme=True
+Deconnexion marchand | HTTP 204 | conforme=True
+Compte consommateur | HTTP 200 | conforme=True
+OP28 liste des marchands | HTTP 200 | conforme=True
+OP30 profil par email | HTTP 200 | conforme=True
+OP27 liste globale refusee au consommateur | HTTP 403 | conforme=True
+OP33 mise a jour profil courant | HTTP 200 | conforme=True
+Relecture position client | HTTP 200 | conforme=True
+Stock attendu 4 | HTTP 200 | conforme=True
+Reservation A confirmee sans paiement | HTTP 200 | conforme=True
+Stock attendu 3 | HTTP 200 | conforme=True
+Annulation A | HTTP 200 | conforme=True
+Stock attendu 4 | HTTP 200 | conforme=True
+Reservation B confirmee 30 MAD | HTTP 200 | conforme=True
+Stock attendu 2 | HTTP 200 | conforme=True
+Deconnexion client | HTTP 204 | conforme=True
+Reconnexion marchand | HTTP 200 | conforme=True
+OP60 remise au client | HTTP 200 | conforme=True
+Relecture COMPLETED | HTTP 200 | conforme=True
+OP60 double cloture refusee | HTTP 400 | conforme=True
+Stock attendu 2 | HTTP 200 | conforme=True
+Deconnexion finale | HTTP 204 | conforme=True
+Bilan HTTP : 26/26 conformes sur 26 prevus.
+OP31 | HTTP 200 observe 2 fois
+OP22 | HTTP 200 observe 2 fois
+OP23 | HTTP 200 observe 1 fois
+Operations internes documentees par traces : 3/3
+Environnement temporaire retire.

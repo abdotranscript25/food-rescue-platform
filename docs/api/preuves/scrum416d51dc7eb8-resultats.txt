@@ -1,0 +1,68 @@
+SCRUM-41 | 2026-12-17T18:16:18 | scrum416d51dc7eb8
+Gateway demandee sur 127.0.0.1:51516
+Demarrage de 17 conteneurs temporaires. Telechargement des images manquantes si necessaire.
+sha256:fe03a7605299a34ddf5e4f285dff78c3d7190a576b3c6b46f2fcff69f4bffd54  postgres-deliveries
+sha256:891ba5162da32ad4f0b35219487ade5f377564008e6439928891cacb5348f64a  eureka-server
+sha256:5ec90220cbcdbb8779d427918e0e4ad674f6f8c416aeb31c309cb606b2fa65f8  api-gateway
+sha256:fe03a7605299a34ddf5e4f285dff78c3d7190a576b3c6b46f2fcff69f4bffd54  postgres-auth
+sha256:3c29a3d9b28e2ba58fb24fa246ac6a496b6fd56152f3dc067e4df6f1878e8995  payment-service
+sha256:fe03a7605299a34ddf5e4f285dff78c3d7190a576b3c6b46f2fcff69f4bffd54  postgres-users
+sha256:fe03a7605299a34ddf5e4f285dff78c3d7190a576b3c6b46f2fcff69f4bffd54  postgres-products
+sha256:623c1caea6437238e144ddbf51f540e27e27b29a67bdda40303ad0b39f8ecbec  product-service
+sha256:92a827b3b7e4fdfc4933d83ce93f1f3ef2d20e6a175f47088eaba16f7e3483c5  delivery-service
+sha256:ebf2a987a2dd50340ce4eedc6389f730d0287920f2503941c125ffcf3241d828  user-service
+sha256:4fb9422990d84932b84a7816ca5320ee4be629056e1ffd667f461251521f2e6f  reservation-service
+sha256:fe03a7605299a34ddf5e4f285dff78c3d7190a576b3c6b46f2fcff69f4bffd54  postgres-payments
+sha256:86ddbb3c581a4afb67052548f7de478660cf9316b11e621af4857fd750792f34  auth-service
+sha256:579d9ffe2079f6ad57e323b4330fd5b052ad77d70206456eaa9985dbac132d1a  offer-service
+sha256:e582c0bc7766f3342496d8485efb5a1df782b5ce3886ad017e2eaae442311f69  rabbitmq
+sha256:fe03a7605299a34ddf5e4f285dff78c3d7190a576b3c6b46f2fcff69f4bffd54  postgres-offers
+sha256:fe03a7605299a34ddf5e4f285dff78c3d7190a576b3c6b46f2fcff69f4bffd54  postgres-reservations
+Gateway confirmee sur http://127.0.0.1:51516/api
+Attente de la Gateway et des routes Eureka (6 minutes maximum).
+Routes | Auth=503 User=503 Product=503 Offer=503 Reservation=503 Payment=503 Delivery=503
+Routes | Auth=403 User=403 Product=200 Offer=200 Reservation=403 Payment=403 Delivery=403
+Routes disponibles. Stabilisation Auth vers User (35 s).
+Mode de test local : paiement local simule, aucune cle Stripe reelle.
+Inscription marchand | HTTP 200 | conforme=True
+Position marchand | HTTP 200 | conforme=True
+Produit | HTTP 201 | conforme=True
+Offre initiale | HTTP 200 | conforme=True
+Publication | HTTP 200 | conforme=True
+Deconnexion marchand | HTTP 204 | conforme=True
+Compte consommateur | HTTP 200 | conforme=True
+Position client | HTTP 200 | conforme=True
+Reservation en attente | HTTP 200 | conforme=True
+OP36 aucun paiement initial | HTTP 404 | conforme=True
+Annulation avant paiement | HTTP 200 | conforme=True
+OP34 paiement refuse sur reservation annulee | HTTP 409 | conforme=True
+OP36 aucun paiement cree | HTTP 404 | conforme=True
+Deconnexion | HTTP 204 | conforme=True
+OP35 evenement invalide refuse | HTTP 400 | conforme=True
+OP35 evenement local signe sans transaction | HTTP 200 | conforme=True
+Phase 2 : fixture jetable PENDING et simulation Stripe locale. Aucun paiement reel.
+Version API du SDK : 2026-10-28.endive
+Reconnexion client | HTTP 200 | conforme=True
+Livraison PENDING 25 MAD | HTTP 200 | conforme=True
+OP36 paiement fictif PENDING | HTTP 200 | conforme=True
+OP35 webhook local completed | HTTP 200 | conforme=True
+OP36 paiement SUCCESS | HTTP 200 | conforme=True
+Confirmation reservation | HTTP 200 | conforme=True
+Diagnostic | OP58 HTTP 200
+OP58 | HTTP 200 observe dans les traces
+OP48 livraison creee via RabbitMQ | HTTP 200 | conforme=True
+Deconnexion client | HTTP 204 | conforme=True
+Compte livreur fictif | HTTP 200 | conforme=True
+Disponibilite livreur | HTTP 200 | conforme=True
+OP44 missions disponibles | HTTP 200 | conforme=True
+OP46 acceptation ASSIGNED | HTTP 200 | conforme=True
+OP45 mission du livreur | HTTP 200 | conforme=True
+OP47 PICKED_UP | HTTP 200 | conforme=True
+OP47 DELIVERED | HTTP 200 | conforme=True
+Deconnexion livreur | HTTP 204 | conforme=True
+Retour client | HTTP 200 | conforme=True
+OP48 livraison finale | HTTP 200 | conforme=True
+Reservation finale COMPLETED | HTTP 200 | conforme=True
+Deconnexion finale | HTTP 204 | conforme=True
+Bilan final Payment et Delivery : 36/36 conformes. OP58 a verifier separement.
+Environnement temporaire retire.

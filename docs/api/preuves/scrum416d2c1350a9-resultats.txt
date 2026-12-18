@@ -1,0 +1,49 @@
+SCRUM-41 | 2026-12-18T07:29:35 | scrum416d2c1350a9
+Connexion de Stripe CLI au port local 50640 (profil Sandbox courant).
+Stripe CLI pret sur le port 50640. Aucun second terminal requis.
+Gateway demandee sur 127.0.0.1:50640
+Demarrage de 15 conteneurs temporaires. Telechargement des images manquantes si necessaire.
+sha256:891ba5162da32ad4f0b35219487ade5f377564008e6439928891cacb5348f64a  eureka-server
+sha256:5ec90220cbcdbb8779d427918e0e4ad674f6f8c416aeb31c309cb606b2fa65f8  api-gateway
+sha256:fe03a7605299a34ddf5e4f285dff78c3d7190a576b3c6b46f2fcff69f4bffd54  postgres-auth
+sha256:3c29a3d9b28e2ba58fb24fa246ac6a496b6fd56152f3dc067e4df6f1878e8995  payment-service
+sha256:fe03a7605299a34ddf5e4f285dff78c3d7190a576b3c6b46f2fcff69f4bffd54  postgres-users
+sha256:fe03a7605299a34ddf5e4f285dff78c3d7190a576b3c6b46f2fcff69f4bffd54  postgres-products
+sha256:623c1caea6437238e144ddbf51f540e27e27b29a67bdda40303ad0b39f8ecbec  product-service
+sha256:ebf2a987a2dd50340ce4eedc6389f730d0287920f2503941c125ffcf3241d828  user-service
+sha256:4fb9422990d84932b84a7816ca5320ee4be629056e1ffd667f461251521f2e6f  reservation-service
+sha256:fe03a7605299a34ddf5e4f285dff78c3d7190a576b3c6b46f2fcff69f4bffd54  postgres-payments
+sha256:86ddbb3c581a4afb67052548f7de478660cf9316b11e621af4857fd750792f34  auth-service
+sha256:579d9ffe2079f6ad57e323b4330fd5b052ad77d70206456eaa9985dbac132d1a  offer-service
+sha256:e582c0bc7766f3342496d8485efb5a1df782b5ce3886ad017e2eaae442311f69  rabbitmq
+sha256:fe03a7605299a34ddf5e4f285dff78c3d7190a576b3c6b46f2fcff69f4bffd54  postgres-offers
+sha256:fe03a7605299a34ddf5e4f285dff78c3d7190a576b3c6b46f2fcff69f4bffd54  postgres-reservations
+Gateway confirmee sur http://127.0.0.1:50640/api
+Attente de la Gateway et des routes Eureka (4 minutes maximum).
+Routes disponibles. Stabilisation Auth vers User (35 s).
+Stripe Sandbox officiel. Aucune transaction reelle. Aucun evenement fabrique localement.
+Inscription marchand | HTTP 200 | conforme=True
+Position marchand | HTTP 200 | conforme=True
+Produit | HTTP 201 | conforme=True
+Offre initiale | HTTP 200 | conforme=True
+Publication | HTTP 200 | conforme=True
+Deconnexion marchand | HTTP 204 | conforme=True
+Compte consommateur | HTTP 200 | conforme=True
+Position client | HTTP 200 | conforme=True
+Reservation en attente | HTTP 200 | conforme=True
+OP36 aucun paiement initial | HTTP 404 | conforme=True
+OP34 creation session Stripe Sandbox | HTTP 200 | conforme=True
+OP36 paiement PENDING | HTTP 200 | conforme=True
+Attente du paiement Sandbox et de la confirmation (8 minutes maximum).
+Diagnostic | Paiement=PENDING | Reservation=PENDING
+Diagnostic | Stripe CLI | checkout.session.completed
+Diagnostic | Paiement=PENDING | Reservation=CONFIRMED
+Diagnostic | Stripe CLI | POST HTTP 200
+Diagnostic | Paiement=SUCCESS | Reservation=CONFIRMED
+Diagnostic | OP35 webhook | HTTP 200
+Diagnostic | OP58 confirmation | HTTP 200
+OP36 paiement SUCCESS apres evenement Stripe | HTTP 200 | conforme=True
+Reservation CONFIRMED apres evenement Stripe | HTTP 200 | conforme=True
+Deconnexion | HTTP 204 | conforme=True
+Bilan Stripe Sandbox : 15/15 conformes.
+Environnement temporaire retire.

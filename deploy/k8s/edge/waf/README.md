@@ -61,7 +61,8 @@ injection dans le champ email de la connexion reste bloquée.
 
 ## Étapes suivantes (cluster)
 
-1. Certificat HTTPS : activer les certificats HTTPS de Tailscale (Mounir), pour `https://k3s-3.tail917879.ts.net`.
+1. Certificat HTTPS : les certificats HTTPS de Tailscale sont activés (`CertDomains` contient
+   `k3s-3.tail917879.ts.net`). Récupérer le certificat sur k3s-3 (`tailscale cert`) pour l'URL `https://k3s-3.tail917879.ts.net`.
 2. Déployer le WAF sur k3s-3 (accord de l'équipe), seule entrée, écoute sur l'interface Tailscale uniquement ;
    `BACKEND` = Service ClusterIP du Traefik interne.
 3. Mode `DetectionOnly` pendant les tests des parcours réels (connexion, MFA, réservation, paiement, envoi d'images),

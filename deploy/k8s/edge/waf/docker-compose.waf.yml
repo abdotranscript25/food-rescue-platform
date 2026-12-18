@@ -1,0 +1,52 @@
+# WAF ModSecurity + OWASP CRS (variante Nginx) : preuve de concept locale (SCRUM-58)
+#
+# Le WAF est un reverse proxy : il inspecte chaque requête, bloque les attaques reconnues (code 403)
+# et transmet le reste à l'application. Ici, l'application est remplacée par "whoami", qui renvoie
+# simplement la requête reçue : cela permet de tester les règles sans lancer les microservices.
+#
+# Lancement :   docker compose -f deploy/k8s/edge/waf/docker-compose.waf.yml up -d
+# Tests :       bash deploy/k8s/edge/waf/test-waf.sh
+# Journaux :    docker logs waf-modsecurity
+# Arrêt :       docker compose -f deploy/k8s/edge/waf/docker-compose.waf.yml down
+#
+# Mode :        WAF_MODE=On (blocage, défaut) ou WAF_MODE=DetectionOnly (journalise sans bloquer)
+# Vraie appli : WAF_BACKEND=http://host.docker.internal:8080 (API Gateway lancée par le Compose principal)
+name: foodrescue-waf
+
+services:
+  waf:
+    # Image officielle CRS 4 LTS, version figée par empreinte (mise à jour par PR uniquement)
+    image: owasp/modsecurity-crs:4.25.2-nginx-202611300311-lts@sha256:39d4a4efbba75bcab738048b1a3c4bf6253f9bf69dda5b704c9ef91b16ec7962
+    container_name: waf-modsecurity
+    environment:
+      BACKEND: ${WAF_BACKEND:-http://whoami:80}
+      MODSEC_RULE_ENGINE: ${WAF_MODE:-On}
+      # Niveau de paranoïa 1 : règles les plus sûres, peu de faux positifs. Seuil d'anomalie standard (5 = une règle critique).
+      BLOCKING_PARANOIA: "1"
+      ANOMALY_INBOUND: "5"
+      ANOMALY_OUTBOUND: "4"
+      # L'API utilise PUT, PATCH et DELETE (refusés par défaut par CRS)
+      ALLOWED_METHODS: "GET HEAD POST PUT PATCH DELETE OPTIONS"
+      # Journal d'audit en JSON, limité à l'en-tête (A), aux règles déclenchées (H) et à la fin (Z) :
+      # ni en-têtes de requête (Cookie, Authorization), ni corps, ni en-têtes de réponse (Set-Cookie) => pas de jeton dans les logs.
+      MODSEC_AUDIT_ENGINE: RelevantOnly
+      MODSEC_AUDIT_LOG_FORMAT: JSON
+      MODSEC_AUDIT_LOG_PARTS: AHZ
+      SERVER_TOKENS: "off"
+    volumes:
+      - ./exclusions-avant-crs.conf:/etc/modsecurity.d/owasp-crs/rules/REQUEST-900-EXCLUSION-RULES-BEFORE-CRS.conf:ro
+    ports:
+      - "127.0.0.1:8090:8080"   # HTTP
+      - "127.0.0.1:8453:8443"   # HTTPS, certificat autosigné généré par l'image (test local uniquement)
+    depends_on:
+      - whoami
+    security_opt:
+      - "no-new-privileges:true"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+
+  whoami:
+    image: traefik/whoami:v1.12.0@sha256:c4717a8d1f0134a7444e24f881160e033991f23027c6c5a9a3f8fd22e70d1d44
+    container_name: waf-backend-whoami
+    security_opt:
+      - "no-new-privileges:true"

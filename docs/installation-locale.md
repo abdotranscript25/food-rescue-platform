@@ -56,18 +56,21 @@ deploy/  infra/  docs/ops/                   # déploiement K3s (équipe OPS)
 Copy-Item .env.example .env
 ```
 
-(Linux/macOS : `cp .env.example .env`.) Puis ouvrir `.env` et remplir au minimum `JWT_SECRET` avec une
-valeur aléatoire :
+(Linux/macOS : `cp .env.example .env`.) Puis ouvrir `.env` et remplir au minimum `JWT_SECRET`,
+`POSTGRES_PASSWORD` et `RABBITMQ_PASSWORD` avec des valeurs aléatoires :
 
 ```powershell
 $b = New-Object byte[] 48; [System.Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($b); [Convert]::ToBase64String($b)
 ```
 
-(Linux/macOS : `openssl rand -base64 48`.) Copier le résultat après `JWT_SECRET=`.
+(Linux/macOS : `openssl rand -base64 48`.) Copier le résultat après `JWT_SECRET=`. Même commande, avec
+`24` au lieu de `48`, pour `POSTGRES_PASSWORD` et `RABBITMQ_PASSWORD`.
 
 | Variable | Obligatoire | Sans valeur |
 |---|---|---|
 | `JWT_SECRET` | Oui | Les services utilisent la clé par défaut du dépôt : à éviter même en local |
+| `POSTGRES_PASSWORD`, `RABBITMQ_PASSWORD` | Oui | `docker compose` s'arrête avec le message « à définir dans .env » |
+| `GRAFANA_ADMIN_PASSWORD` | Pour le monitoring local | `docker compose -f docker-compose.monitoring.yml` s'arrête |
 | `STRIPE_SECRET_KEY`, `STRIPE_PUBLISHABLE_KEY` | Pour tester le paiement | Le paiement échoue. Clés **de test** Stripe uniquement (`sk_test_…`, `pk_test_…`) |
 | `STRIPE_WEBHOOK_SECRET` | Pour les webhooks Stripe | Fourni par `stripe listen` (Stripe CLI) |
 | `MAIL_USERNAME`, `MAIL_PASSWORD` | Pour envoyer des e-mails | Aucun e-mail envoyé. Compte Gmail + mot de passe d'application |
@@ -77,9 +80,13 @@ Règles :
 
 - `.env` est ignoré par Git. Ne jamais le commiter ni coller son contenu dans une PR, Jira ou une discussion.
 - Le fichier `.env` doit exister : sans lui, `docker compose` s'arrête (`env file ... not found`).
-- Les identifiants PostgreSQL (`postgres/postgres`) et RabbitMQ (`guest/guest`) écrits dans
-  `docker-compose.yml` sont des valeurs **de développement**. Les ports sont publiés uniquement sur
-  `127.0.0.1` : ils ne sont pas joignables depuis le réseau (Wi-Fi public, réseau de l'école).
+- Aucun mot de passe n'est écrit dans les fichiers Compose ni dans les `application.yaml` : ils viennent
+  tous de `.env`. Les ports sont publiés uniquement sur `127.0.0.1` : ils ne sont pas joignables depuis le
+  réseau (Wi-Fi public, réseau de l'école).
+- PostgreSQL, RabbitMQ et Grafana enregistrent leur mot de passe à la **première** création de leur volume.
+  Changer la valeur dans `.env` ensuite ne suffit pas : repartir de zéro avec `docker compose down -v`
+  (données locales supprimées). C'est aussi le cas après la mise à jour qui a retiré les anciens mots de
+  passe `postgres` / `guest` du dépôt.
 
 Frontend (facultatif, toutes les variables ont une valeur par défaut) : copier
 `food-rescue-frontend/.env.example` en `food-rescue-frontend/.env.local` pour changer l'adresse de l'API
@@ -114,7 +121,7 @@ npm run dev
 | Annuaire Eureka | http://localhost:8761 | 9 services enregistrés (API-GATEWAY, AUTH-SERVICE, …) |
 | API Gateway | `curl.exe http://localhost:8080/actuator/health` | `{"status":"UP"}` |
 | Un service | `curl.exe http://localhost:8083/actuator/health` (auth) | `{"status":"UP"}` |
-| RabbitMQ | http://localhost:15672 (guest/guest, local uniquement) | Console accessible |
+| RabbitMQ | http://localhost:15672 (`guest` / `RABBITMQ_PASSWORD`, local uniquement) | Console accessible |
 | Frontend | http://localhost:5173 | Page d'accueil ; inscription puis connexion fonctionnent |
 
 Ports locaux :
@@ -172,10 +179,13 @@ Arrêter son conteneur, puis le lancer avec Maven contre l'infrastructure du Com
 docker compose stop offer-service
 cd offer-service
 $env:JWT_SECRET = (Get-Content ..\.env | Select-String '^JWT_SECRET=').Line.Substring(11)
+$env:SPRING_DATASOURCE_PASSWORD = (Get-Content ..\.env | Select-String '^POSTGRES_PASSWORD=').Line.Substring(18)
+$env:SPRING_RABBITMQ_PASSWORD = (Get-Content ..\.env | Select-String '^RABBITMQ_PASSWORD=').Line.Substring(18)
 .\mvnw.cmd spring-boot:run
 ```
 
-(Linux/macOS : `export JWT_SECRET=...` puis `./mvnw spring-boot:run`.) Sans variables, les services visent
+(Linux/macOS : `export JWT_SECRET=... SPRING_DATASOURCE_PASSWORD=... SPRING_RABBITMQ_PASSWORD=...` puis
+`./mvnw spring-boot:run`.) Sans variables, les services visent
 `localhost` (Eureka 8761, bases sur leurs ports locaux) : vérifier dans `src/main/resources/application.yaml`
 du service les variables à fournir (`SPRING_DATASOURCE_URL`, `SPRING_RABBITMQ_HOST`, …).
 
@@ -195,7 +205,8 @@ fournit des bases et RabbitMQ séparés pour les tests d'intégration.
 docker compose -f docker-compose.monitoring.yml up -d
 ```
 
-Prometheus : http://localhost:9090 ; Grafana : http://localhost:3000. Cette pile utilise le réseau du
+Prometheus : http://localhost:9090 ; Grafana : http://localhost:3000 (compte `admin`, mot de passe
+`GRAFANA_ADMIN_PASSWORD` de `.env`). Cette pile utilise le réseau du
 Compose principal : démarrer d'abord `docker compose up -d`.
 
 ## 9. Différences avec le déploiement K3s

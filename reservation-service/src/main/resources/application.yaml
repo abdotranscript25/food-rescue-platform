@@ -9,12 +9,12 @@ spring:
     host: localhost
     port: 5672
     username: guest
-    password: guest
+    password: ${SPRING_RABBITMQ_PASSWORD:}   # fourni par l'environnement : .env en local, Secret K8s sur le cluster
 
   datasource:
     url: jdbc:postgresql://localhost:5433/foodrescue_reservations
     username: postgres
-    password: postgres
+    password: ${SPRING_DATASOURCE_PASSWORD:}   # fourni par l'environnement : .env en local, Secret K8s sur le cluster
   jpa:
     hibernate:
       ddl-auto: update

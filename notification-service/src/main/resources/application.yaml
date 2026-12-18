@@ -9,7 +9,7 @@ spring:
     host: localhost             # Adresse du broker RabbitMQ (lancé localement)
     port: 5672                  # Port AMQP standard de RabbitMQ
     username: guest             # Identifiant par défaut de RabbitMQ
-    password: guest             # Mot de passe par défaut de RabbitMQ
+    password: ${SPRING_RABBITMQ_PASSWORD:}   # fourni par l'environnement : .env en local, Secret K8s sur le cluster
 
     # ⬇️ AJOUT : un message impossible à traiter (format invalide...) est réessayé 3 fois puis abandonné,
     # au lieu d'être remis en file indéfiniment (ce qui bloquerait la file « notification.queue »).

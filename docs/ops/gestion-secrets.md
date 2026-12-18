@@ -128,8 +128,10 @@ for s in auth offer product delivery user reservation payment notification; do
 done
 ```
 
-> Le compte RabbitMQ utilisé par les services est aujourd'hui le compte administrateur. Un compte applicatif
-> sans tag `administrator`, aux permissions limitées au vhost de l'application, est à créer (SCRUM-36).
+> Les services utilisent le compte RabbitMQ applicatif `foodrescue-app` : sans tag `administrator` (pas d'accès à la
+> console), droits configure / write / read limités aux exchanges et files `delivery.*`, `driver.*` et `notification.*`.
+> Ses identifiants sont dans `rabbitmq-credentials` (`RABBITMQ_APP_USER` / `RABBITMQ_APP_PASS`). Le compte administrateur
+> reste réservé à l'OPS. Un nouvel exchange ou une nouvelle file avec un autre préfixe demande d'élargir ces droits.
 
 ## 4. Rotation
 

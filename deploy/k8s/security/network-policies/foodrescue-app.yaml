@@ -2,11 +2,14 @@
 #
 # Principe : tout est refusé par défaut, puis seuls les flux nécessaires sont autorisés.
 # Un flux entre deux pods doit être autorisé deux fois : en sortie (egress) du client ET en entrée (ingress) du serveur.
-# - en sortie, les pods applicatifs peuvent joindre les autres pods applicatifs, PostgreSQL, RabbitMQ et le DNS ;
+# - en sortie, les pods applicatifs peuvent joindre les autres pods applicatifs, PostgreSQL et RabbitMQ ;
 # - en entrée, chaque service n'accepte que les clients qui l'appellent réellement (Feign, Gateway, Eureka).
-# Cartographie des flux et procédure de test avec Hubble : README.md de ce dossier.
+# Ce fichier ne contient que des NetworkPolicies standard. Les 3 règles Cilium (DNS, sortie Stripe, règle HTTP sur
+# offer-service) sont dans les fichiers cilium-*.yaml, appliqués par l'administrateur du cluster.
+# Aucune règle de ce fichier ne doit ouvrir le port 8081 d'offer-service : cela annulerait la règle HTTP (L7).
+# Cartographie des flux, ordre d'application et preuve avec Hubble : README.md de ce dossier.
 #
-# Application (OPS, hors Argo CD qui n'a pas le droit de gérer ces objets) :
+# Application (OPS de foodrescue-app, APRÈS cilium-dns.yaml, sinon le DNS de tous les pods est coupé) :
 #   kubectl apply -f deploy/k8s/security/network-policies/foodrescue-app.yaml
 ---
 # 1. Refus par défaut : aucun flux entrant ni sortant pour tous les pods du namespace
@@ -19,29 +22,7 @@ spec:
   podSelector: {}
   policyTypes: ["Ingress", "Egress"]
 ---
-# 2. DNS : tous les pods peuvent interroger CoreDNS. Règle Cilium avec inspection DNS : nécessaire pour
-#    l'autorisation par nom de domaine (Stripe, plus bas) et visible dans Hubble (hubble observe --protocol dns).
-apiVersion: cilium.io/v2
-kind: CiliumNetworkPolicy
-metadata:
-  name: dns
-  namespace: foodrescue-app
-spec:
-  endpointSelector: {}
-  egress:
-    - toEndpoints:
-        - matchLabels:
-            k8s:io.kubernetes.pod.namespace: kube-system
-            k8s:k8s-app: kube-dns
-      toPorts:
-        - ports:
-            - port: "53"
-              protocol: ANY
-          rules:
-            dns:
-              - matchPattern: "*"
----
-# 3. Sortie vers les autres pods applicatifs du namespace (l'entrée de chaque service fait le tri)
+# 2. Sortie vers les autres pods applicatifs du namespace (l'entrée de chaque service fait le tri)
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -58,7 +39,7 @@ spec:
             matchLabels:
               foodrescue/role: app
 ---
-# 4. Sortie vers PostgreSQL : uniquement les 7 services qui ont une base
+# 3. Sortie vers PostgreSQL : uniquement les 7 services qui ont une base
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -83,7 +64,7 @@ spec:
         - port: 5432
           protocol: TCP
 ---
-# 5. Sortie vers RabbitMQ : uniquement les 5 services qui publient ou consomment des messages
+# 4. Sortie vers RabbitMQ : uniquement les 5 services qui publient ou consomment des messages
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -108,27 +89,7 @@ spec:
         - port: 5672
           protocol: TCP
 ---
-# 6. Sortie vers Stripe : payment-service seulement, en HTTPS, vers api.stripe.com uniquement
-apiVersion: cilium.io/v2
-kind: CiliumNetworkPolicy
-metadata:
-  name: payment-sortie-stripe
-  namespace: foodrescue-app
-spec:
-  endpointSelector:
-    matchLabels:
-      app.kubernetes.io/name: payment-service
-  egress:
-    - toFQDNs:
-        - matchName: api.stripe.com
-      toPorts:
-        - ports:
-            - port: "443"
-              protocol: TCP
-# Pas de sortie SMTP pour notification-service : les identifiants Mail sont fictifs pour l'instant.
-# Avec un vrai compte, ajouter une règle du même type vers smtp.gmail.com, port 587.
----
-# 7. Entrée d'Eureka : tous les pods applicatifs s'y enregistrent
+# 5. Entrée d'Eureka : tous les pods applicatifs s'y enregistrent
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -148,7 +109,7 @@ spec:
         - port: 8761
           protocol: TCP
 ---
-# 8. Entrée de la Gateway et du frontend : uniquement depuis le contrôleur d'entrée Traefik.
+# 6. Entrée de la Gateway et du frontend : uniquement depuis le contrôleur d'entrée Traefik.
 #    À adapter quand le WAF (SCRUM-58) sera placé devant : seul le WAF ou Traefik derrière lui doit rester autorisé.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
@@ -174,7 +135,7 @@ spec:
         - port: 8080
           protocol: TCP
 ---
-# 9. Entrée de chaque service : la Gateway, plus les services qui l'appellent par Feign
+# 7. Entrée de chaque service : la Gateway, plus les services qui l'appellent par Feign
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -295,62 +256,4 @@ spec:
         - port: 8088
           protocol: TCP
 # notification-service n'a aucune règle d'entrée : il ne reçoit que des messages RabbitMQ (connexion sortante).
----
-# 10. Entrée d'offer-service filtrée au niveau HTTP (L7).
-#     Les routes internes de gestion du stock (PUT /api/offers/{id}/decrement et /increment) ne sont acceptées
-#     que depuis reservation-service. La Gateway, elle, n'a que les routes publiques d'offer-service.
-#     Ne pas ajouter de NetworkPolicy classique sur offer-service : une règle L4 sans filtre HTTP annulerait celle-ci.
-apiVersion: cilium.io/v2
-kind: CiliumNetworkPolicy
-metadata:
-  name: entree-offer-service-http
-  namespace: foodrescue-app
-spec:
-  endpointSelector:
-    matchLabels:
-      app.kubernetes.io/name: offer-service
-  ingress:
-    - fromEndpoints:
-        - matchLabels:
-            app.kubernetes.io/name: api-gateway
-      toPorts:
-        - ports:
-            - port: "8081"
-              protocol: TCP
-          rules:
-            http:
-              - method: GET
-                path: "/api/offers([/?].*)?"
-              - method: POST
-                path: "/api/offers"
-              - method: PUT
-                path: "/api/offers/[^/]+(/publish|/cancel)?"
-              - method: DELETE
-                path: "/api/offers/[^/]+"
-              - path: "/api/reviews([/?].*)?"
-    - fromEndpoints:
-        - matchLabels:
-            app.kubernetes.io/name: reservation-service
-      toPorts:
-        - ports:
-            - port: "8081"
-              protocol: TCP
-          rules:
-            http:
-              - method: GET
-                path: "/api/offers/[^/]+"
-              - method: GET
-                path: "/api/offers/merchant/[^/]+"
-              - method: PUT
-                path: "/api/offers/[^/]+/(decrement|increment)"
-    - fromEndpoints:
-        - matchLabels:
-            app.kubernetes.io/name: payment-service
-      toPorts:
-        - ports:
-            - port: "8081"
-              protocol: TCP
-          rules:
-            http:
-              - method: GET
-                path: "/api/offers/[^/]+"
+# offer-service n'a volontairement aucune règle ici : son entrée est définie par cilium-offer-service-http.yaml.

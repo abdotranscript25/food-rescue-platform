@@ -6,9 +6,21 @@ connexions PostgreSQL et RabbitMQ.
 
 | Fichier | Contenu | Appliqué par |
 |---|---|---|
-| `foodrescue-app.yaml` | refus par défaut, DNS, Eureka, Gateway, Feign, sorties PostgreSQL / RabbitMQ / Stripe, règle HTTP (L7) sur offer-service | OPS ayant les droits sur `foodrescue-app` |
-| `foodrescue-infra.yaml` | refus par défaut, DNS, entrées PostgreSQL et RabbitMQ | OPS ayant les droits sur `foodrescue-infra` |
+| `cilium-dns.yaml` | DNS vers kube-dns uniquement, avec inspection DNS | administrateur du cluster, **en premier** |
+| `cilium-payment-stripe.yaml` | sortie de payment-service vers `api.stripe.com:443` uniquement | administrateur du cluster |
+| `cilium-offer-service-http.yaml` | seule règle d'entrée d'offer-service, filtrée au niveau HTTP (L7) | administrateur du cluster |
+| `foodrescue-app.yaml` | 12 NetworkPolicies standard : refus par défaut, Eureka, Gateway, Feign, sorties PostgreSQL / RabbitMQ | OPS de `foodrescue-app`, **après** `cilium-dns.yaml` |
+| `foodrescue-infra.yaml` | refus par défaut, DNS, entrées PostgreSQL et RabbitMQ | administrateur du cluster |
 | `test-blocage-hubble.yaml` | test isolé de blocage dans un namespace jetable (SCRUM-73) | — |
+
+Ordre d'application : `cilium-dns.yaml`, puis les deux autres règles Cilium, puis `foodrescue-app.yaml` et
+`foodrescue-infra.yaml`. Appliquer le refus par défaut sans la règle DNS couperait la résolution de noms de tous les pods.
+
+Règles à respecter en modifiant ces fichiers :
+- aucune NetworkPolicy standard ne doit ouvrir le port 8081 d'offer-service : une règle L4 sans filtre HTTP
+  annulerait la protection des routes de stock ;
+- aucune sortie vers `0.0.0.0/0` ou `world` : les sorties Internet se font par nom de domaine (`toFQDNs`) ;
+- le DNS ne va que vers kube-dns, avec `rules.dns`.
 
 Argo CD n'a pas le droit de gérer ces objets (AppProject et Role limités) : un déploiement applicatif ne peut pas
 ouvrir le réseau.
@@ -42,12 +54,14 @@ Non couvert pour l'instant :
 ## Validation avant application
 
 ```bash
-kubectl apply --dry-run=server -f deploy/k8s/security/network-policies/foodrescue-app.yaml
-kubectl auth can-i create networkpolicies -n foodrescue-app
-kubectl auth can-i create ciliumnetworkpolicies.cilium.io -n foodrescue-app
+kubectl apply --dry-run=server -f deploy/k8s/security/network-policies/foodrescue-app.yaml        # OPS de foodrescue-app
+kubectl apply --dry-run=server -f deploy/k8s/security/network-policies/cilium-dns.yaml \
+  -f deploy/k8s/security/network-policies/cilium-payment-stripe.yaml \
+  -f deploy/k8s/security/network-policies/cilium-offer-service-http.yaml                         # administrateur
+kubectl apply --dry-run=server -f deploy/k8s/security/network-policies/foodrescue-infra.yaml      # administrateur
 ```
 
-## Preuve avec Hubble (une fois l'application déployée)
+## Preuve avec Hubble (après le déploiement des applications, SCRUM-37)
 
 Flux autorisés : ils doivent apparaître en `FORWARDED`.
 ```bash

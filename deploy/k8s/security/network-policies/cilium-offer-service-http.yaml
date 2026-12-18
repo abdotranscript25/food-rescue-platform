@@ -1,0 +1,62 @@
+# CiliumNetworkPolicy : entrée d'offer-service filtrée au niveau HTTP (L7) (SCRUM-36)
+# Les routes internes de gestion du stock (PUT /api/offers/{id}/decrement et /increment) ne sont acceptées que
+# depuis reservation-service. La Gateway n'a que les routes publiques d'offer-service, payment-service que la lecture.
+# C'est la SEULE règle d'entrée d'offer-service : aucune NetworkPolicy standard ne doit ouvrir son port 8081,
+# sinon la règle L4 sans filtre HTTP laisserait passer toutes les requêtes.
+#
+# Appliqué par l'administrateur du cluster :
+#   kubectl apply -f deploy/k8s/security/network-policies/cilium-offer-service-http.yaml
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: entree-offer-service-http
+  namespace: foodrescue-app
+spec:
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/name: offer-service
+  ingress:
+    - fromEndpoints:
+        - matchLabels:
+            app.kubernetes.io/name: api-gateway
+      toPorts:
+        - ports:
+            - port: "8081"
+              protocol: TCP
+          rules:
+            http:
+              - method: GET
+                path: "/api/offers([/?].*)?"
+              - method: POST
+                path: "/api/offers"
+              - method: PUT
+                path: "/api/offers/[^/]+(/publish|/cancel)?"
+              - method: DELETE
+                path: "/api/offers/[^/]+"
+              - path: "/api/reviews([/?].*)?"
+    - fromEndpoints:
+        - matchLabels:
+            app.kubernetes.io/name: reservation-service
+      toPorts:
+        - ports:
+            - port: "8081"
+              protocol: TCP
+          rules:
+            http:
+              - method: GET
+                path: "/api/offers/[^/]+"
+              - method: GET
+                path: "/api/offers/merchant/[^/]+"
+              - method: PUT
+                path: "/api/offers/[^/]+/(decrement|increment)([?].*)?"   # ?quantity=N envoyé par le client Feign
+    - fromEndpoints:
+        - matchLabels:
+            app.kubernetes.io/name: payment-service
+      toPorts:
+        - ports:
+            - port: "8081"
+              protocol: TCP
+          rules:
+            http:
+              - method: GET
+                path: "/api/offers/[^/]+"

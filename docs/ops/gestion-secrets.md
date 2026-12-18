@@ -69,11 +69,14 @@ Pour chaque service, copier depuis `foodrescue-infra` **uniquement** les clés d
 | auth-service-runtime | `PASSWORD_AUTH` | — |
 | offer-service-runtime | `PASSWORD_OFFERS` | — |
 | product-service-runtime | `PASSWORD_PRODUCTS` | — |
-| delivery-service-runtime | `PASSWORD_DELIVERIES` | `RABBITMQ_DEFAULT_USER` / `RABBITMQ_DEFAULT_PASS` |
+| delivery-service-runtime | `PASSWORD_DELIVERIES` | `RABBITMQ_APP_USER` / `RABBITMQ_APP_PASS` |
 | user-service-runtime | `PASSWORD_USERS` | idem |
 | reservation-service-runtime | `PASSWORD_RESERVATIONS` | idem |
 | payment-service-runtime | `PASSWORD_PAYMENTS` | idem |
 | notification-service-runtime | — | idem |
+
+Les services utilisent le compte RabbitMQ **applicatif** (`RABBITMQ_APP_*`), jamais le compte administrateur
+(`RABBITMQ_DEFAULT_*`, réservé à l'OPS). Voir 3.4.
 
 Pourquoi pas un accès en lecture à `postgres-credentials` pour les autres membres OPS : un RBAC
 `resourceNames` donne accès au Secret entier, donc aussi au mot de passe du super-utilisateur PostgreSQL,
@@ -128,8 +131,47 @@ for s in auth offer product delivery user reservation payment notification; do
 done
 ```
 
-> Le compte RabbitMQ utilisé par les services est aujourd'hui le compte administrateur. Un compte applicatif
-> sans tag `administrator`, aux permissions limitées au vhost de l'application, est à créer (SCRUM-36).
+### 3.4 Compte RabbitMQ applicatif
+
+| Compte | Clés dans `rabbitmq-credentials` | Droits | Utilisé par |
+|---|---|---|---|
+| administrateur (`foodrescue`) | `RABBITMQ_DEFAULT_USER` / `RABBITMQ_DEFAULT_PASS` | tous, console de gestion | OPS uniquement |
+| applicatif (`foodrescue-app`) | `RABBITMQ_APP_USER` / `RABBITMQ_APP_PASS` | aucun tag ; configure / write / read limités à `delivery.*`, `driver.*`, `notification.*` sur le vhost `/` | les 5 services AMQP |
+
+Les préfixes correspondent aux seuls exchanges et files déclarés dans le code. Un nouvel exchange ou une nouvelle
+file avec un autre préfixe demande d'élargir ces droits (`set_permissions` ci-dessous).
+
+**Recréer le compte** (OPS ayant accès à `foodrescue-infra`, sur k3s-1). RabbitMQ ne recrée tout seul que le compte
+administrateur (`RABBITMQ_DEFAULT_*`). Si le volume de RabbitMQ (`data-rabbitmq-0`) est supprimé ou réinitialisé,
+le compte applicatif disparaît et les services échouent avec `ACCESS_REFUSED`. On le recrée avec le mot de passe déjà
+stocké dans `rabbitmq-credentials`, sans toucher aux Secrets `<service>-runtime` :
+
+```bash
+NS=foodrescue-infra
+U=$(kubectl -n $NS get secret rabbitmq-credentials -o jsonpath='{.data.RABBITMQ_APP_USER}' | base64 -d)
+# Mot de passe lu sur l'entrée standard : il n'apparaît ni dans la ligne de commande ni dans l'historique
+kubectl -n $NS get secret rabbitmq-credentials -o jsonpath='{.data.RABBITMQ_APP_PASS}' | base64 -d \
+  | kubectl -n $NS exec -i rabbitmq-0 -- rabbitmqctl add_user "$U"
+RE='^(delivery|driver|notification)\..*'
+kubectl -n $NS exec rabbitmq-0 -- rabbitmqctl set_permissions -p / "$U" "$RE" "$RE" "$RE"
+kubectl -n $NS exec rabbitmq-0 -- rabbitmqctl set_user_tags "$U"      # aucun tag : pas d'accès administrateur
+unset U RE
+```
+
+Vérification :
+```bash
+kubectl -n foodrescue-infra exec rabbitmq-0 -- rabbitmqctl list_users           # foodrescue-app avec []
+kubectl -n foodrescue-infra exec rabbitmq-0 -- rabbitmqctl list_permissions -p /
+```
+
+Si le compte n'a jamais existé (nouveau cluster), générer d'abord le mot de passe et l'ajouter au Secret, puis
+le copier dans les 5 Secrets `<service>-runtime` (3.1) avant de lancer les commandes ci-dessus :
+```bash
+PW=$(openssl rand -base64 32 | tr -d '/+=\n' | cut -c1-24)
+kubectl -n foodrescue-infra patch secret rabbitmq-credentials --type merge --patch-file <(printf \
+  '{"data":{"RABBITMQ_APP_USER":"%s","RABBITMQ_APP_PASS":"%s"}}' "$(printf foodrescue-app | base64 -w0)" "$(printf %s "$PW" | base64 -w0)")
+unset PW
+```
 
 ## 4. Rotation
 
@@ -144,7 +186,7 @@ vérifier, puis révoquer l'ancienne.
 | `JWT_SECRET` (cluster) | nouvelle valeur dans les 7 `<service>-runtime` (`kubectl create secret ... --dry-run=client -o yaml \| kubectl apply -f -`), puis `kubectl -n foodrescue-app rollout restart deployment` | tous les utilisateurs sont déconnectés ; mettre à jour les 7 services **ensemble**, sinon les jetons sont refusés entre services |
 | Mot de passe d'un rôle `svc_*` | 1) `ALTER ROLE svc_x PASSWORD '...'` dans PostgreSQL ; 2) même valeur dans `postgres-credentials` et dans `<service>-runtime` ; 3) redémarrer le service | changer seulement le Secret ne suffit pas : PostgreSQL garde l'ancien mot de passe (le Job d'initialisation ne recrée pas un rôle existant) |
 | Super-utilisateur PostgreSQL | `ALTER ROLE postgres PASSWORD '...'` puis mise à jour de `postgres-credentials` | utilisé par le Job d'initialisation et les sauvegardes |
-| RabbitMQ | `rabbitmqctl change_password <compte> '...'` dans le pod, puis `rabbitmq-credentials` et les `<service>-runtime` concernés, puis redémarrage des services | même raison : le mot de passe est enregistré dans RabbitMQ |
+| RabbitMQ (compte applicatif) | nouveau mot de passe lu sur l'entrée standard : `... \| kubectl -n foodrescue-infra exec -i rabbitmq-0 -- rabbitmqctl change_password foodrescue-app`, puis `RABBITMQ_APP_PASS` dans `rabbitmq-credentials` et `SPRING_RABBITMQ_PASSWORD` dans les 5 `<service>-runtime`, puis redémarrage des services | même raison : le mot de passe est enregistré dans RabbitMQ |
 | Comptes Argo CD | procédure de `docs/ops/installation-argocd.md` (nouvelle empreinte bcrypt) | — |
 | Kubeconfig OPS | supprimer et recréer le compte de service (`docs/ops/installation-cluster.md`) | supprimer le compte invalide tous ses jetons |
 | `node-token` K3s | `sudo k3s token rotate` sur k3s-1, puis nouveau jeton dans `/etc/rancher/k3s/config.yaml` des agents | les jetons temporaires (`k3s token create`) expirent seuls après 24 h |

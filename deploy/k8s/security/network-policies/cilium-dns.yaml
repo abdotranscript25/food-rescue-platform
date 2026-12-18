@@ -1,0 +1,26 @@
+# CiliumNetworkPolicy : DNS du namespace foodrescue-app (SCRUM-36)
+# Tous les pods peuvent interroger CoreDNS (kube-dns), et rien d'autre sur le port 53. L'inspection DNS (rules.dns)
+# est nécessaire à la règle par nom de domaine de cilium-payment-stripe.yaml et rend les requêtes visibles dans Hubble
+# (hubble observe --protocol dns).
+#
+# Appliqué par l'administrateur du cluster, EN PREMIER (avant foodrescue-app.yaml, qui refuse tout par défaut) :
+#   kubectl apply -f deploy/k8s/security/network-policies/cilium-dns.yaml
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: dns
+  namespace: foodrescue-app
+spec:
+  endpointSelector: {}
+  egress:
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: kube-system
+            k8s:k8s-app: kube-dns
+      toPorts:
+        - ports:
+            - port: "53"
+              protocol: ANY
+          rules:
+            dns:
+              - matchPattern: "*"

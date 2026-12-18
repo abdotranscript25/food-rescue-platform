@@ -1,0 +1,137 @@
+# Network Policies du namespace foodrescue-infra (SCRUM-36)
+#
+# PostgreSQL et RabbitMQ ne sont joignables que par les services applicatifs qui en ont besoin, et par les Jobs
+# d'administration de ce namespace (initialisation des bases, sauvegardes). Tout le reste est refusé.
+# L'interface de gestion de RabbitMQ (15672) reste accessible par kubectl port-forward : ce tunnel passe par le kubelet
+# et n'est pas concerné par ces règles.
+#
+# Application (OPS ayant les droits sur foodrescue-infra) :
+#   kubectl apply -f deploy/k8s/security/network-policies/foodrescue-infra.yaml
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: refus-par-defaut
+  namespace: foodrescue-infra
+spec:
+  podSelector: {}
+  policyTypes: ["Ingress", "Egress"]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: sortie-dns
+  namespace: foodrescue-infra
+spec:
+  podSelector: {}
+  policyTypes: ["Egress"]
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - port: 53
+          protocol: UDP
+        - port: 53
+          protocol: TCP
+---
+# Entrée de PostgreSQL : les 7 services qui ont une base, le Job d'initialisation et les sauvegardes
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: entree-postgres
+  namespace: foodrescue-infra
+spec:
+  podSelector:
+    matchLabels:
+      app: postgres
+  policyTypes: ["Ingress"]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: foodrescue-app
+          podSelector:
+            matchExpressions:
+              - key: app.kubernetes.io/name
+                operator: In
+                values: [auth-service, offer-service, product-service, delivery-service, user-service, reservation-service, payment-service]
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: postgres-backup
+        - podSelector:
+            matchLabels:
+              batch.kubernetes.io/job-name: postgres-init-databases
+      ports:
+        - port: 5432
+          protocol: TCP
+---
+# Sortie des Jobs d'administration vers PostgreSQL
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: sortie-jobs-vers-postgres
+  namespace: foodrescue-infra
+spec:
+  podSelector:
+    matchExpressions:
+      - key: app.kubernetes.io/name
+        operator: In
+        values: [postgres-backup]
+  policyTypes: ["Egress"]
+  egress:
+    - to:
+        - podSelector:
+            matchLabels:
+              app: postgres
+      ports:
+        - port: 5432
+          protocol: TCP
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: sortie-init-vers-postgres
+  namespace: foodrescue-infra
+spec:
+  podSelector:
+    matchLabels:
+      batch.kubernetes.io/job-name: postgres-init-databases
+  policyTypes: ["Egress"]
+  egress:
+    - to:
+        - podSelector:
+            matchLabels:
+              app: postgres
+      ports:
+        - port: 5432
+          protocol: TCP
+---
+# Entrée de RabbitMQ : les 5 services qui publient ou consomment des messages
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: entree-rabbitmq
+  namespace: foodrescue-infra
+spec:
+  podSelector:
+    matchLabels:
+      app: rabbitmq
+  policyTypes: ["Ingress"]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: foodrescue-app
+          podSelector:
+            matchExpressions:
+              - key: app.kubernetes.io/name
+                operator: In
+                values: [delivery-service, user-service, reservation-service, payment-service, notification-service]
+      ports:
+        - port: 5672
+          protocol: TCP

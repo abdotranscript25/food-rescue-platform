@@ -1,0 +1,24 @@
+# CiliumNetworkPolicy : sortie Internet de payment-service vers Stripe uniquement (SCRUM-36)
+# Seul api.stripe.com est autorisé, en HTTPS (443). Aucune autre sortie vers Internet (pas de 0.0.0.0/0 ni world).
+# Dépend de cilium-dns.yaml (résolution du nom par le proxy DNS de Cilium).
+#
+# Appliqué par l'administrateur du cluster :
+#   kubectl apply -f deploy/k8s/security/network-policies/cilium-payment-stripe.yaml
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: payment-sortie-stripe
+  namespace: foodrescue-app
+spec:
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/name: payment-service
+  egress:
+    - toFQDNs:
+        - matchName: api.stripe.com
+      toPorts:
+        - ports:
+            - port: "443"
+              protocol: TCP
+# Pas de sortie SMTP pour notification-service : les identifiants Mail sont fictifs pour l'instant.
+# Avec un vrai compte, ajouter une règle du même type vers smtp.gmail.com, port 587.

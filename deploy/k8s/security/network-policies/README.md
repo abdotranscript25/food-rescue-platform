@@ -11,7 +11,7 @@ connexions PostgreSQL et RabbitMQ.
 | `cilium-offer-service-http.yaml` | seule règle d'entrée d'offer-service, filtrée au niveau HTTP (L7) | administrateur du cluster |
 | `foodrescue-app.yaml` | 12 NetworkPolicies standard : refus par défaut, Eureka, Gateway, Feign, sorties PostgreSQL / RabbitMQ | OPS de `foodrescue-app`, **après** `cilium-dns.yaml` |
 | `foodrescue-infra.yaml` | refus par défaut, DNS, entrées PostgreSQL et RabbitMQ | administrateur du cluster |
-| `cilium-edge.yaml` | DNS, entrée du WAF depuis l'hôte k3s-3 (tailscale serve), sortie de Traefik vers l'API Kubernetes | administrateur du cluster, **avant** `foodrescue-edge.yaml` |
+| `cilium-edge.yaml` | DNS vers kube-dns uniquement (sans inspection DNS), entrée du WAF depuis l'hôte k3s-3 (tailscale serve), sortie de Traefik vers l'API Kubernetes | administrateur du cluster, **avant** `foodrescue-edge.yaml` |
 | `foodrescue-edge.yaml` | refus par défaut ; WAF -> Traefik -> api-gateway / frontend uniquement | OPS de `foodrescue-edge` |
 | `test-blocage-hubble.yaml` | test isolé de blocage dans un namespace jetable (SCRUM-73) | — |
 
@@ -22,7 +22,8 @@ Règles à respecter en modifiant ces fichiers :
 - aucune NetworkPolicy standard ne doit ouvrir le port 8081 d'offer-service : une règle L4 sans filtre HTTP
   annulerait la protection des routes de stock ;
 - aucune sortie vers `0.0.0.0/0` ou `world` : les sorties Internet se font par nom de domaine (`toFQDNs`) ;
-- le DNS ne va que vers kube-dns, avec `rules.dns`.
+- le DNS ne va que vers kube-dns. `rules.dns` (proxy DNS de Cilium) est obligatoire dans `foodrescue-app`, car la règle
+  `toFQDNs` de Stripe en dépend ; `foodrescue-edge` n'a pas de `toFQDNs` et s'en passe.
 
 Argo CD n'a pas le droit de gérer ces objets (AppProject et Role limités) : un déploiement applicatif ne peut pas
 ouvrir le réseau.

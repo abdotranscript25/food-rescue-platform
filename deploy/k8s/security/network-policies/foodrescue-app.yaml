@@ -109,8 +109,8 @@ spec:
         - port: 8761
           protocol: TCP
 ---
-# 6. Entrée de la Gateway et du frontend : uniquement depuis le contrôleur d'entrée Traefik.
-#    À adapter quand le WAF (SCRUM-58) sera placé devant : seul le WAF ou Traefik derrière lui doit rester autorisé.
+# 6. Entrée de la Gateway et du frontend : uniquement depuis le Traefik interne de foodrescue-edge,
+#    lui-même joignable seulement par le WAF (SCRUM-58, deploy/k8s/edge).
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -127,10 +127,11 @@ spec:
     - from:
         - namespaceSelector:
             matchLabels:
-              kubernetes.io/metadata.name: kube-system
+              kubernetes.io/metadata.name: foodrescue-edge
           podSelector:
             matchLabels:
               app.kubernetes.io/name: traefik
+              app.kubernetes.io/instance: traefik-internal-foodrescue-edge
       ports:
         - port: 8080
           protocol: TCP

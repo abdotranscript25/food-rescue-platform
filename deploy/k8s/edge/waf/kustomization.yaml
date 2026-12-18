@@ -1,0 +1,12 @@
+# WAF sur le cluster (SCRUM-58) : kubectl apply -k deploy/k8s/edge/waf
+# La ConfigMap des exceptions est générée depuis le même fichier que la preuve de concept locale.
+# Son nom reçoit un suffixe (empreinte du contenu) : modifier une exception redémarre le WAF automatiquement.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: foodrescue-edge
+resources:
+  - waf.yaml
+configMapGenerator:
+  - name: waf-exclusions
+    files:
+      - exclusions-avant-crs.conf

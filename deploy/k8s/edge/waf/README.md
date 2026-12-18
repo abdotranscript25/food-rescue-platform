@@ -59,14 +59,7 @@ Exceptions (`exclusions-avant-crs.conf`) : seuls les champs de mot de passe de `
 réaffiché ni injecté dans une requête SQL. Vérifié : le même mot de passe est bloqué sur une autre route, et une
 injection dans le champ email de la connexion reste bloquée.
 
-## Étapes suivantes (cluster)
+## Sur le cluster
 
-1. Certificat HTTPS : activer les certificats HTTPS de Tailscale (Mounir), pour `https://k3s-3.tail917879.ts.net`.
-2. Déployer le WAF sur k3s-3 (accord de l'équipe), seule entrée, écoute sur l'interface Tailscale uniquement ;
-   `BACKEND` = Service ClusterIP du Traefik interne.
-3. Mode `DetectionOnly` pendant les tests des parcours réels (connexion, MFA, réservation, paiement, envoi d'images),
-   ajout d'exceptions minimales si besoin, puis passage en `On` avant toute exposition.
-4. Network Policies : n'autoriser vers le Traefik interne que le WAF, et vérifier le label réel de Traefik utilisé
-   dans `entree-depuis-traefik` (`deploy/k8s/security/network-policies/`).
-5. Webhook Stripe `/api/payments/webhook` : tester en mode `DetectionOnly` avec des événements Stripe de test avant
-   le blocage.
+Manifestes Kubernetes : `waf.yaml` et `kustomization.yaml` (même image, mêmes réglages, exceptions générées depuis
+`exclusions-avant-crs.conf`). Installation, HTTPS et vérifications : `deploy/k8s/edge/README.md`.

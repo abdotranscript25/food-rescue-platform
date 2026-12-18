@@ -11,6 +11,8 @@ connexions PostgreSQL et RabbitMQ.
 | `cilium-offer-service-http.yaml` | seule règle d'entrée d'offer-service, filtrée au niveau HTTP (L7) | administrateur du cluster |
 | `foodrescue-app.yaml` | 12 NetworkPolicies standard : refus par défaut, Eureka, Gateway, Feign, sorties PostgreSQL / RabbitMQ | OPS de `foodrescue-app`, **après** `cilium-dns.yaml` |
 | `foodrescue-infra.yaml` | refus par défaut, DNS, entrées PostgreSQL et RabbitMQ | administrateur du cluster |
+| `cilium-edge.yaml` | DNS, entrée du WAF depuis l'hôte k3s-3 (tailscale serve), sortie de Traefik vers l'API Kubernetes | administrateur du cluster, **avant** `foodrescue-edge.yaml` |
+| `foodrescue-edge.yaml` | refus par défaut ; WAF -> Traefik -> api-gateway / frontend uniquement | OPS de `foodrescue-edge` |
 | `test-blocage-hubble.yaml` | test isolé de blocage dans un namespace jetable (SCRUM-73) | — |
 
 Ordre d'application : `cilium-dns.yaml`, puis les deux autres règles Cilium, puis `foodrescue-app.yaml` et
@@ -30,7 +32,10 @@ ouvrir le réseau.
 | Source | Destination | Port | Pourquoi |
 |---|---|---|---|
 | tous les pods | CoreDNS (`kube-system`) | 53 | résolution des noms |
-| Traefik (`kube-system`) | api-gateway, frontend | 8080 | entrée HTTP du cluster |
+| hôte k3s-3 (tailscale serve, HTTPS du tailnet) | WAF (`foodrescue-edge`) | 8080 | entrée unique du cluster |
+| WAF | Traefik interne (`foodrescue-edge`) | 8000 | requêtes filtrées |
+| Traefik interne | API Kubernetes | 6443 | lecture des Ingress |
+| Traefik interne | api-gateway, frontend | 8080 | routage `/api` et `/` |
 | pods applicatifs | eureka-server | 8761 | enregistrement et découverte |
 | api-gateway | auth, offer, reservation, payment, delivery, user, product | port du service | routes `/api/...` |
 | auth-service | user-service | 8084 | création du profil à l'inscription |
@@ -49,7 +54,6 @@ acceptés que depuis reservation-service. Depuis la Gateway, seules les routes p
 Non couvert pour l'instant :
 - SMTP de notification-service : identifiants fictifs, à ajouter avec un vrai compte (`smtp.gmail.com:587`) ;
 - Prometheus : aucune collecte de métriques n'est déployée sur le cluster ;
-- le WAF (SCRUM-58) : quand il sera en place, `entree-depuis-traefik` devra n'accepter que lui.
 
 ## Validation avant application
 

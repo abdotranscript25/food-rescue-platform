@@ -1,0 +1,17 @@
+# Namespace de l'entrée du cluster (SCRUM-58) : WAF ModSecurity + contrôleur d'entrée Traefik interne.
+# Séparé de foodrescue-app (applications) et foodrescue-infra (bases) : droits et Network Policies propres.
+# Pod Security « restricted » : aucun pod privilégié, hostPath, hostNetwork, hostPort ni exécuté en root.
+# Le WAF n'utilise pas de hostPort : il est exposé sur le tailnet par « tailscale serve » sur k3s-3 (README.md).
+#
+# Appliqué par l'administrateur du cluster :
+#   kubectl apply -f deploy/k8s/edge/namespace.yaml
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: foodrescue-edge
+  labels:
+    app.kubernetes.io/part-of: foodrescue
+    foodrescue/tier: edge
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/warn: restricted
+    pod-security.kubernetes.io/audit: restricted

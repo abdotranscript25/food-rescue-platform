@@ -1,0 +1,65 @@
+# CiliumNetworkPolicies du namespace foodrescue-edge (SCRUM-58)
+# Règles impossibles à écrire en NetworkPolicy standard :
+# - DNS vers kube-dns uniquement, avec inspection DNS (comme cilium-dns.yaml pour foodrescue-app) ;
+# - entrée du WAF depuis l'hôte k3s-3 seulement (tailscale serve y termine le HTTPS du tailnet) ;
+# - sortie de Traefik vers l'API Kubernetes (lecture des Ingress, Services et Endpoints de foodrescue-app).
+#
+# Appliqué par l'administrateur du cluster, EN PREMIER (avant foodrescue-edge.yaml, qui refuse tout par défaut) :
+#   kubectl apply -f deploy/k8s/security/network-policies/cilium-edge.yaml
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: dns
+  namespace: foodrescue-edge
+spec:
+  endpointSelector: {}
+  egress:
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: kube-system
+            k8s:k8s-app: kube-dns
+      toPorts:
+        - ports:
+            - port: "53"
+              protocol: ANY
+          rules:
+            dns:
+              - matchPattern: "*"
+---
+# Le WAF n'accepte que le trafic venant de son propre nœud (k3s-3), c'est-à-dire de tailscale serve.
+# Aucun autre pod du cluster ne peut le joindre directement.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: waf-entree-depuis-hote
+  namespace: foodrescue-edge
+spec:
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/name: waf
+  ingress:
+    - fromEntities:
+        - host
+      toPorts:
+        - ports:
+            - port: "8080"
+              protocol: TCP
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: traefik-sortie-api-kubernetes
+  namespace: foodrescue-edge
+spec:
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/name: traefik
+      app.kubernetes.io/instance: traefik-internal-foodrescue-edge
+  egress:
+    - toEntities:
+        - kube-apiserver
+      toPorts:
+        - ports:
+            - port: "6443"
+              protocol: TCP

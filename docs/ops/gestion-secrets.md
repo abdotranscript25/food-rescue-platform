@@ -37,7 +37,7 @@ Modèle : `.env.example`. Guide : `docs/installation-locale.md`.
 |---|---|---|---|
 | `postgres-credentials` | `foodrescue-infra` | super-utilisateur + un mot de passe par rôle `svc_*` | `infra/scripts/create-infra-secrets.sh` (OPS, k3s-1) |
 | `rabbitmq-credentials` | `foodrescue-infra` | compte RabbitMQ | même script |
-| `<service>-runtime` (×8) | `foodrescue-app` | clés listées dans `deploy/k8s/apps/README.md` | OPS, à la main (section 3) |
+| `<service>-runtime` (×8) | `foodrescue-app` | clés listées dans `deploy/k8s/apps/README.md` | clés d'infra : OPS de k3s-1 ; clés applicatives : OPS de l'application (section 3) |
 | `argocd-secret` | `argocd` | empreintes bcrypt des comptes Argo CD | `docs/ops/installation-argocd.md` |
 
 Hors Kubernetes, sur les VM (jamais versionnés) : jeton `node-token` de K3s, `k3s.yaml`, kubeconfigs OPS
@@ -57,38 +57,79 @@ Les PR venant d'un fork et les PR Dependabot ne reçoivent aucun de ces secrets.
 
 ## 3. Créer les Secrets `<service>-runtime`
 
-À faire par un membre OPS ayant le droit `create secrets` dans `foodrescue-app`
-(`kubectl auth can-i create secrets -n foodrescue-app`). Les valeurs sont lues sans écho et ne passent ni par
-un fichier ni par l'historique du shell.
+Chaque Secret est rempli en deux temps, pour que personne n'ait besoin de plus de droits que nécessaire.
+Les valeurs ne passent ni par un fichier ni par l'historique du shell, et ne sont jamais affichées.
+
+### 3.1 Clés d'infrastructure (OPS ayant accès à `foodrescue-infra`, sur k3s-1)
+
+Pour chaque service, copier depuis `foodrescue-infra` **uniquement** les clés dont il a besoin :
+
+| Secret | `SPRING_DATASOURCE_PASSWORD` ← `postgres-credentials` | `SPRING_RABBITMQ_USERNAME` / `_PASSWORD` ← `rabbitmq-credentials` |
+|---|---|---|
+| auth-service-runtime | `PASSWORD_AUTH` | — |
+| offer-service-runtime | `PASSWORD_OFFERS` | — |
+| product-service-runtime | `PASSWORD_PRODUCTS` | — |
+| delivery-service-runtime | `PASSWORD_DELIVERIES` | `RABBITMQ_DEFAULT_USER` / `RABBITMQ_DEFAULT_PASS` |
+| user-service-runtime | `PASSWORD_USERS` | idem |
+| reservation-service-runtime | `PASSWORD_RESERVATIONS` | idem |
+| payment-service-runtime | `PASSWORD_PAYMENTS` | idem |
+| notification-service-runtime | — | idem |
+
+Pourquoi pas un accès en lecture à `postgres-credentials` pour les autres membres OPS : un RBAC
+`resourceNames` donne accès au Secret entier, donc aussi au mot de passe du super-utilisateur PostgreSQL,
+ce qui casserait l'isolation « une base par service ».
+
+### 3.2 Clés applicatives (membre OPS ayant `create`/`patch` sur les Secrets de `foodrescue-app`)
+
+Ajoutées avec `kubectl patch`, sans toucher aux clés d'infrastructure :
 
 ```bash
-# Une seule fois : secret JWT partagé par les 7 services JWT
-JWT=$(openssl rand -base64 48)
+# JWT_SECRET : une seule valeur, commune aux 7 services JWT (notification n'en a pas)
+JWT=$(openssl rand -base64 48 | tr -d '\n' | base64 -w0)
+for s in auth offer product delivery user reservation payment; do
+  kubectl -n foodrescue-app patch secret $s-service-runtime --type merge \
+    --patch-file <(printf '{"data":{"JWT_SECRET":"%s"}}' "$JWT")
+done
+unset JWT
 
-# Mot de passe du rôle PostgreSQL du service (exemple : delivery -> PASSWORD_DELIVERIES)
-DB=$(kubectl -n foodrescue-infra get secret postgres-credentials -o jsonpath='{.data.PASSWORD_DELIVERIES}' | base64 -d)
-MQ_USER=$(kubectl -n foodrescue-infra get secret rabbitmq-credentials -o jsonpath='{.data.RABBITMQ_DEFAULT_USER}' | base64 -d)
-MQ_PASS=$(kubectl -n foodrescue-infra get secret rabbitmq-credentials -o jsonpath='{.data.RABBITMQ_DEFAULT_PASS}' | base64 -d)
+# Stripe (payment) : clés de TEST uniquement, saisies sans écho, en collant seulement la valeur
+read -rsp "STRIPE_SECRET_KEY: " A; echo; read -rsp "STRIPE_PUBLISHABLE_KEY: " B; echo; read -rsp "STRIPE_WEBHOOK_SECRET: " C; echo
+echo ${#A} ${#B} ${#C}     # contrôle des longueurs avant d'envoyer (ex. 107 107 70)
+kubectl -n foodrescue-app patch secret payment-service-runtime --type merge --patch-file <(printf \
+  '{"data":{"STRIPE_SECRET_KEY":"%s","STRIPE_PUBLISHABLE_KEY":"%s","STRIPE_WEBHOOK_SECRET":"%s"}}' \
+  "$(printf %s "$A"|base64 -w0)" "$(printf %s "$B"|base64 -w0)" "$(printf %s "$C"|base64 -w0)")
+unset A B C
 
-kubectl -n foodrescue-app create secret generic delivery-service-runtime --from-env-file=<(
-  printf 'SPRING_DATASOURCE_PASSWORD=%s\nJWT_SECRET=%s\n' "$DB" "$JWT"
-  printf 'SPRING_RABBITMQ_USERNAME=%s\nSPRING_RABBITMQ_PASSWORD=%s\n' "$MQ_USER" "$MQ_PASS"
-)
-unset DB MQ_USER MQ_PASS
+# Mail : MAIL_USERNAME (reservation, notification) et MAIL_PASSWORD (notification)
+read -rp "MAIL_USERNAME: " U; read -rsp "MAIL_PASSWORD: " P; echo
+U64=$(printf %s "$U"|base64 -w0); P64=$(printf %s "$P"|base64 -w0)
+kubectl -n foodrescue-app patch secret reservation-service-runtime --type merge --patch-file <(printf '{"data":{"MAIL_USERNAME":"%s"}}' "$U64")
+kubectl -n foodrescue-app patch secret notification-service-runtime --type merge --patch-file <(printf '{"data":{"MAIL_USERNAME":"%s","MAIL_PASSWORD":"%s"}}' "$U64" "$P64")
+unset U P U64 P64
 ```
 
-Répéter pour chaque ligne du tableau de `deploy/k8s/apps/README.md`, avec uniquement les clés indiquées
-(par exemple pas d'AMQP pour auth-service, pas de JWT ni de DB pour notification-service). Puis `unset JWT`.
-Les clés Stripe et Mail sont saisies avec `read -rs`.
+État actuel :
+- **Mail** : valeurs fictives (`test@example.com`). Les pods démarrent, mais aucun e-mail n'est envoyé.
+  Pour la démo, utiliser un compte Gmail dédié à l'équipe (validation en deux étapes + mot de passe
+  d'application), jamais le compte personnel d'un membre.
+- **`STRIPE_WEBHOOK_SECRET`** : le `whsec_` de `stripe listen` ne vaut que pour le poste local. Sur le cluster,
+  il faudra un endpoint créé dans le dashboard Stripe (mode test) vers l'URL HTTPS publique
+  `…/api/payments/webhook`, une fois le WAF en place (SCRUM-58). Son `whsec_` est stable : le remplacer alors dans
+  `payment-service-runtime`.
 
-Vérification (affiche les noms des clés, pas les valeurs) :
+### 3.3 Vérification
+
+Affiche les noms et tailles des clés, jamais les valeurs. Chaque Secret doit correspondre au tableau de
+`deploy/k8s/apps/README.md`, sans clé à `0 bytes` :
+
 ```bash
-kubectl -n foodrescue-app get secrets
-kubectl -n foodrescue-app describe secret delivery-service-runtime
+for s in auth offer product delivery user reservation payment notification; do
+  echo "== $s"; kubectl -n foodrescue-app describe secret $s-service-runtime | sed -n '/^Data/,$p' | tail -n +3
+done
 ```
 
-> Le compte RabbitMQ est aujourd'hui partagé par les services. Un compte applicatif aux droits limités
-> (vhost et permissions dédiés) est prévu, voir `deploy/k8s/apps/README.md`.
+> Le compte RabbitMQ utilisé par les services est aujourd'hui le compte administrateur. Un compte applicatif
+> sans tag `administrator`, aux permissions limitées au vhost de l'application, est à créer (SCRUM-36).
 
 ## 4. Rotation
 

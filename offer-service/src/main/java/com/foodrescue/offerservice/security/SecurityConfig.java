@@ -40,6 +40,8 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.PUT, "/api/offers/**").hasAnyAuthority("ROLE_MERCHANT", "ROLE_ADMIN")
                         .requestMatchers(HttpMethod.DELETE, "/api/offers/**").hasAnyAuthority("ROLE_MERCHANT", "ROLE_ADMIN")
 
+                        // Avis : réservé aux rôles qui peuvent réserver (SCRUM-63)
+                        .requestMatchers(HttpMethod.POST, "/api/reviews").hasAnyAuthority("ROLE_CONSUMER", "ROLE_MERCHANT", "ROLE_ADMIN")
                         // 5. Actuator (monitoring)
                         .requestMatchers("/actuator/**").permitAll()
 

@@ -133,7 +133,7 @@ class PaymentServiceTest {
 
         try (MockedStatic<Session> ignored = stripeReturning(captured)) {
             // Le navigateur prétend payer 1 MAD pour un autre client : ces valeurs doivent être ignorées
-            String url = paymentService.processPayment(1L, "autre-client", 1.0, "CREDIT_CARD");
+            String url = paymentService.processPayment(1L, "autre-client", 1.0, "CREDIT_CARD", true);
 
             assertEquals("https://checkout.stripe.com/mock_url", url);
 
@@ -160,21 +160,21 @@ class PaymentServiceTest {
         AtomicReference<SessionCreateParams> captured = new AtomicReference<>();
 
         try (MockedStatic<Session> ignored = stripeReturning(captured)) {
-            paymentService.processPayment(1L, "consumer-123", 19.99, "CARD");
+            paymentService.processPayment(1L, "consumer-123", 19.99, "CARD", false);
 
             assertEquals(1999L, captured.get().getLineItems().get(0).getPriceData().getUnitAmount());
         }
     }
 
     @Test
-    @DisplayName("processPayment : utilise le client reçu si la réservation n'en indique pas")
+    @DisplayName("processPayment : utilise l'appelant (admin) si la réservation n'en indique pas")
     void processPayment_shouldFallbackToRequestClient() {
         ReservationDto reservation = reservation("CONFIRMED", "10.00", "PICKUP");
         reservation.setConsumerId(null);
         when(reservationClient.getReservationById(1L)).thenReturn(reservation);
 
         try (MockedStatic<Session> ignored = stripeReturning(new AtomicReference<>())) {
-            paymentService.processPayment(1L, "client-du-corps", null, "CARD");
+            paymentService.processPayment(1L, "client-du-corps", null, "CARD", true);
 
             assertEquals("client-du-corps", paymentRepository.findByReservationId(1L).orElseThrow().getClientId());
         }
@@ -186,7 +186,7 @@ class PaymentServiceTest {
         when(reservationClient.getReservationById(999L)).thenReturn(null);
 
         Exception exception = assertThrows(RuntimeException.class,
-                () -> paymentService.processPayment(999L, "100", 50.0, "CREDIT_CARD"));
+                () -> paymentService.processPayment(999L, "100", 50.0, "CREDIT_CARD", true));
 
         assertTrue(exception.getMessage().contains("introuvable"));
         assertEquals(0, paymentRepository.count());
@@ -198,7 +198,7 @@ class PaymentServiceTest {
         when(reservationClient.getReservationById(anyLong())).thenThrow(new RuntimeException("Timeout"));
 
         Exception exception = assertThrows(RuntimeException.class,
-                () -> paymentService.processPayment(1L, "100", 50.0, "CREDIT_CARD"));
+                () -> paymentService.processPayment(1L, "100", 50.0, "CREDIT_CARD", true));
 
         assertTrue(exception.getMessage().contains("Erreur de communication"));
     }
@@ -209,7 +209,7 @@ class PaymentServiceTest {
         when(reservationClient.getReservationById(1L)).thenReturn(reservation("CANCELLED", "50.00", "PICKUP"));
 
         ResponseStatusException ex = assertThrows(ResponseStatusException.class,
-                () -> paymentService.processPayment(1L, "100", 50.0, "CARD"));
+                () -> paymentService.processPayment(1L, "100", 50.0, "CARD", true));
 
         assertEquals(HttpStatus.CONFLICT.value(), ex.getStatusCode().value());
         assertEquals(0, paymentRepository.count());
@@ -222,7 +222,7 @@ class PaymentServiceTest {
         pendingPayment(1L, "cs_existing");
 
         ResponseStatusException ex = assertThrows(ResponseStatusException.class,
-                () -> paymentService.processPayment(1L, "100", 50.0, "CARD"));
+                () -> paymentService.processPayment(1L, "100", 50.0, "CARD", true));
 
         assertEquals(HttpStatus.CONFLICT.value(), ex.getStatusCode().value());
         assertEquals(1, paymentRepository.count());
@@ -233,11 +233,11 @@ class PaymentServiceTest {
     void processPayment_shouldRejectInvalidAmount() {
         when(reservationClient.getReservationById(1L)).thenReturn(reservation("CONFIRMED", null, "PICKUP"));
         assertEquals(HttpStatus.CONFLICT.value(), assertThrows(ResponseStatusException.class,
-                () -> paymentService.processPayment(1L, "100", 50.0, "CARD")).getStatusCode().value());
+                () -> paymentService.processPayment(1L, "100", 50.0, "CARD", true)).getStatusCode().value());
 
         when(reservationClient.getReservationById(1L)).thenReturn(reservation("CONFIRMED", "0.00", "PICKUP"));
         assertEquals(HttpStatus.CONFLICT.value(), assertThrows(ResponseStatusException.class,
-                () -> paymentService.processPayment(1L, "100", 50.0, "CARD")).getStatusCode().value());
+                () -> paymentService.processPayment(1L, "100", 50.0, "CARD", true)).getStatusCode().value());
     }
 
     @Test
@@ -249,7 +249,7 @@ class PaymentServiceTest {
             mockedSession.when(() -> Session.create(any(SessionCreateParams.class))).thenThrow(new RuntimeException("Stripe down"));
 
             Exception ex = assertThrows(RuntimeException.class,
-                    () -> paymentService.processPayment(1L, "100", 50.0, "CARD"));
+                    () -> paymentService.processPayment(1L, "100", 50.0, "CARD", true));
 
             assertTrue(ex.getMessage().contains("Erreur lors de la création de la session Stripe"));
         }
@@ -268,7 +268,7 @@ class PaymentServiceTest {
             mockedSession.when(() -> Session.create(any(SessionCreateParams.class))).thenThrow(new RuntimeException("Stripe down"));
 
             Exception ex = assertThrows(RuntimeException.class,
-                    () -> paymentService.processPayment(1L, "100", 50.0, "CARD"));
+                    () -> paymentService.processPayment(1L, "100", 50.0, "CARD", true));
 
             assertTrue(ex.getMessage().contains("Stripe down"));
         }

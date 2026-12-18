@@ -1,6 +1,7 @@
 package com.foodrescue.offerservice.security;
 
 import io.jsonwebtoken.Claims;
+import io.jsonwebtoken.JwtException;
 import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.io.Decoders;
 import io.jsonwebtoken.security.Keys;
@@ -47,6 +48,11 @@ public class JwtService {
         return claims.get("userId", String.class);
     }
 
+    // Nom affiché de l'utilisateur, placé dans le jeton par auth-service (absent des anciens jetons)
+    public String extractDisplayName(String token) {
+        return extractAllClaims(token).get("name", String.class);
+    }
+
     public Date extractExpiration(String token) {
         return extractClaim(token, Claims::getExpiration);
     }
@@ -73,11 +79,17 @@ public class JwtService {
     }
 
     private Claims extractAllClaims(String token) {
-        return Jwts.parser()
+        Claims claims = Jwts.parser()
                 .verifyWith(getSignInKey())
                 .build()
                 .parseSignedClaims(token)
                 .getPayload();
+        // Jeton « partiel » (mot de passe validé, code MFA pas encore saisi) : refusé partout, il ne sert qu'à
+        // /api/auth/mfa/validate (SCRUM-63).
+        if (Boolean.TRUE.equals(claims.get("mfa_pending", Boolean.class))) {
+            throw new JwtException("Jeton partiel : vérification MFA non terminée.");
+        }
+        return claims;
     }
 
     private SecretKey getSignInKey() {

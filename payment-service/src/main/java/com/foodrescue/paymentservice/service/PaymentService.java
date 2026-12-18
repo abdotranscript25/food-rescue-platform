@@ -57,7 +57,7 @@ public class PaymentService {
     }
 
     // Retourne l'URL Stripe (String) au lieu de l'entité Payment
-    public String processPayment(Long reservationId, String clientId, Double amount, String paymentMethod) {
+    public String processPayment(Long reservationId, String callerId, Double amount, String paymentMethod, boolean admin) {
         ReservationDto reservation; // ⬅️ MODIFIÉ (Plus de Object)
 
         try {
@@ -71,6 +71,11 @@ public class PaymentService {
         }
 
         // ⬇️ AJOUT : contrôles côté serveur (on ne fait plus confiance au navigateur)
+        // On ne paie que sa propre réservation (sauf admin). À vérifier avant tout : en cas d'échec Stripe, la réservation
+        // est annulée, un tiers ne doit donc jamais arriver jusque-là (SCRUM-63).
+        if (!admin && (callerId == null || !callerId.equals(reservation.getConsumerId()))) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Accès refusé : cette réservation ne vous appartient pas.");
+        }
         String reservationStatus = reservation.getStatus();
         if (reservationStatus != null
                 && !"PENDING".equalsIgnoreCase(reservationStatus)
@@ -96,7 +101,7 @@ public class PaymentService {
         long unitAmount = officialAmount.multiply(BigDecimal.valueOf(100))
                 .setScale(0, RoundingMode.HALF_UP)
                 .longValueExact();
-        String officialClientId = reservation.getConsumerId() != null ? reservation.getConsumerId() : clientId;
+        String officialClientId = reservation.getConsumerId() != null ? reservation.getConsumerId() : callerId;
         // ----------------------------------
 
         try {

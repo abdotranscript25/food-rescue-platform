@@ -6,8 +6,10 @@ import io.jsonwebtoken.io.Decoders; // ⬅️ AJOUTER CET IMPORT
 import io.jsonwebtoken.security.Keys;
 import jakarta.annotation.PostConstruct;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.stereotype.Component;
 import javax.crypto.SecretKey;
+import java.util.List;
 
 @Component
 public class JwtUtils {
@@ -41,10 +43,22 @@ public class JwtUtils {
         return extractAllClaims(token).getSubject();
     }
 
+    // Identifiant (UUID) de l'utilisateur, comme dans les autres services
+    public String extractUserId(String token) {
+        return extractAllClaims(token).get("userId", String.class);
+    }
+
+    public List<SimpleGrantedAuthority> extractAuthorities(String token) {
+        if (extractAllClaims(token).get("roles") instanceof List<?> roles) {
+            return roles.stream().map(Object::toString).map(SimpleGrantedAuthority::new).toList();
+        }
+        return List.of();
+    }
+
     public boolean validateToken(String token) {
         try {
-            Jwts.parser().verifyWith(getSigningKey()).build().parseSignedClaims(token);
-            return true;
+            // Jeton « partiel » (mot de passe validé, code MFA pas encore saisi) : refusé (SCRUM-63)
+            return !Boolean.TRUE.equals(extractAllClaims(token).get("mfa_pending", Boolean.class));
         } catch (Exception e) {
             return false;
         }

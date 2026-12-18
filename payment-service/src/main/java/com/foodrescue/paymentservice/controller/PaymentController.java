@@ -3,6 +3,7 @@ package com.foodrescue.paymentservice.controller;
 import com.foodrescue.paymentservice.dto.PaymentDto;
 import com.foodrescue.paymentservice.dto.PaymentRequest;
 import com.foodrescue.paymentservice.model.Payment;
+import com.foodrescue.paymentservice.security.JwtUtils;
 import com.foodrescue.paymentservice.service.PaymentService;
 import com.stripe.model.Event;
 import com.stripe.model.checkout.Session;
@@ -11,6 +12,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException; // ⬅️ AJOUT
 
@@ -22,19 +24,24 @@ import java.util.Map; // ⬅️ AJOUT
 public class PaymentController {
 
     private final PaymentService paymentService;
+    private final JwtUtils jwtUtils;
 
     // AJOUT STRIPE
     @Value("${stripe.api.webhook-secret}")
     private String stripeWebhookSecret;
 
     @PostMapping
-    public ResponseEntity<?> processPayment(@RequestBody PaymentRequest request) { // ⬅️ MODIFIÉ : ResponseEntity<?> pour pouvoir renvoyer un message d'erreur
+    public ResponseEntity<?> processPayment(
+            @RequestBody PaymentRequest request,
+            Authentication authentication,
+            @RequestHeader(value = "Authorization", required = false) String authHeader) { // ⬅️ MODIFIÉ : ResponseEntity<?> pour pouvoir renvoyer un message d'erreur
         try {
             String checkoutUrl = paymentService.processPayment(
                     request.getReservationId(),
-                    request.getClientId(),
+                    extractCallerId(authHeader), // identité du jeton : le clientId du corps de requête n'est pas fiable
                     request.getAmount(),
-                    request.getPaymentMethod()
+                    request.getPaymentMethod(),
+                    isAdmin(authentication)
             );
 
             // Récupérer le paiement tout juste créé pour le renvoyer au frontend
@@ -83,13 +90,34 @@ public class PaymentController {
     }
 
     @GetMapping("/reservation/{reservationId}")
-    public ResponseEntity<PaymentDto> getByReservation(@PathVariable Long reservationId) {
+    public ResponseEntity<PaymentDto> getByReservation(
+            @PathVariable Long reservationId,
+            Authentication authentication,
+            @RequestHeader(value = "Authorization", required = false) String authHeader) {
+        Payment payment;
         try {
-            Payment payment = paymentService.getPaymentByReservation(reservationId);
-            return ResponseEntity.ok(mapToDto(payment));
+            payment = paymentService.getPaymentByReservation(reservationId);
         } catch (RuntimeException e) {
             return ResponseEntity.notFound().build();
         }
+        // Seul le client qui a payé (ou un admin) peut consulter le paiement (SCRUM-63)
+        String callerId = extractCallerId(authHeader);
+        if (!isAdmin(authentication) && (callerId == null || !callerId.equals(payment.getClientId()))) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Accès refusé : ce paiement ne vous concerne pas.");
+        }
+        return ResponseEntity.ok(mapToDto(payment));
+    }
+
+    private boolean isAdmin(Authentication authentication) {
+        return authentication != null && authentication.getAuthorities().stream()
+                .anyMatch(granted -> "ROLE_ADMIN".equals(granted.getAuthority()));
+    }
+
+    private String extractCallerId(String authHeader) {
+        if (authHeader != null && authHeader.startsWith("Bearer ")) {
+            return jwtUtils.extractUserId(authHeader.substring(7));
+        }
+        return null;
     }
 
     private PaymentDto mapToDto(Payment payment) {

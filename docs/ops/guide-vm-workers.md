@@ -120,6 +120,7 @@ Le nouveau nœud reste `NotReady` 1 à 3 minutes, le temps que Cilium s'y instal
 | Le nœud n'apparaît pas | idem | nom déjà utilisé par un autre nœud, VM clonée sans nouveau machine-id |
 | Le nœud reste `NotReady` | `kubectl -n kube-system get pods -o wide` sur k3s-1 | pod Cilium du nœud en erreur (`kubectl -n kube-system logs <pod> -c cilium-agent`) |
 | Nœud `Ready` mais `kubectl logs` en `TLS handshake timeout`, trafic Tailscale de plusieurs Go | `tailscale status` sur k3s-1 : pair en `direct 10.42.x.y` | Boucle Tailscale ↔ Cilium : lancer `./infra/scripts/install-garde-tailscale.sh` sur chaque nœud |
+| Pods d'un namespace avec règle DNS Cilium (`rules.dns`) : DNS en `timed out` ; règles HTTP L7 sans réponse | `sysctl net.ipv4.conf.all.src_valid_mark` sur le nœud du pod : `1` | Tailscale a activé `src_valid_mark` : lancer `./infra/scripts/install-garde-tailscale.sh` (détails : `installation-cluster.md`, « Garde src_valid_mark ») |
 | Un pod ne démarre pas : `ImagePullBackOff` | `kubectl describe pod ...` | pas d'accès Internet, ou dépôt Docker Hub privé |
 
 Recommencer proprement :

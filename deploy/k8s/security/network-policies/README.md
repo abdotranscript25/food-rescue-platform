@@ -25,6 +25,11 @@ Règles à respecter en modifiant ces fichiers :
 - le DNS ne va que vers kube-dns. `rules.dns` (proxy DNS de Cilium) est obligatoire dans `foodrescue-app`, car la règle
   `toFQDNs` de Stripe en dépend ; `foodrescue-edge` n'a pas de `toFQDNs` et s'en passe.
 
+Prérequis des règles avec proxy (`rules.dns`, `toFQDNs`, règles HTTP L7) : `net.ipv4.conf.all.src_valid_mark` doit
+valoir 0 sur chaque nœud. Tailscale le met à 1, et les proxys de Cilium ne reçoivent alors plus rien (DNS en
+`timed out`, HTTP sans réponse). `infra/scripts/install-garde-tailscale.sh` s'en charge ; détails et vérification dans
+`docs/ops/installation-cluster.md`, section « Garde src_valid_mark ».
+
 Argo CD n'a pas le droit de gérer ces objets (AppProject et Role limités) : un déploiement applicatif ne peut pas
 ouvrir le réseau.
 

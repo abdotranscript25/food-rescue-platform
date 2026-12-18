@@ -1,6 +1,7 @@
 # CiliumNetworkPolicies du namespace foodrescue-edge (SCRUM-58)
 # Règles impossibles à écrire en NetworkPolicy standard :
-# - DNS vers kube-dns uniquement, avec inspection DNS (comme cilium-dns.yaml pour foodrescue-app) ;
+# - DNS vers kube-dns uniquement, port 53, sans inspection DNS : aucune règle toFQDNs ici, donc le proxy DNS de
+#   Cilium est inutile (et il ne répondait pas : le WAF ne trouvait pas Traefik et redémarrait en boucle) ;
 # - entrée du WAF depuis l'hôte k3s-3 seulement (tailscale serve y termine le HTTPS du tailnet) ;
 # - sortie de Traefik vers l'API Kubernetes (lecture des Ingress, Services et Endpoints de foodrescue-app).
 #
@@ -23,9 +24,6 @@ spec:
         - ports:
             - port: "53"
               protocol: ANY
-          rules:
-            dns:
-              - matchPattern: "*"
 ---
 # Le WAF n'accepte que le trafic venant de son propre nœud (k3s-3), c'est-à-dire de tailscale serve.
 # Aucun autre pod du cluster ne peut le joindre directement.

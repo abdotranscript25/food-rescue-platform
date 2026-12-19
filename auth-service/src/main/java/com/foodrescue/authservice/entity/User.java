@@ -62,7 +62,9 @@ public class User implements UserDetails {
     @Column(length = 64)
     private String mfaSecret;
 
-    @Column
+    // Fenêtre du dernier code MFA accepté. Modifiée uniquement par UserRepository.claimOtpWindow : updatable = false
+    // évite qu'un save() parallèle (mot de passe, profil) remette une ancienne valeur et rende un code réutilisable.
+    @Column(updatable = false)
     private Long lastUsedOtpWindow;
 
     @Override

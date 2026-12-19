@@ -19,6 +19,7 @@ Cette première étape est une **preuve de concept locale** (Docker), testable s
 ```bash
 docker compose -f deploy/k8s/edge/waf/docker-compose.waf.yml up -d
 bash deploy/k8s/edge/waf/test-waf.sh                 # attendu : 21 OK, 0 échec
+bash deploy/k8s/edge/waf/test-waf.sh https://k3s-3.tail917879.ts.net attaques   # vrai site, WAF en blocage : 10 OK
 docker logs waf-modsecurity                         # journal d'audit JSON des requêtes refusées
 docker compose -f deploy/k8s/edge/waf/docker-compose.waf.yml down
 ```

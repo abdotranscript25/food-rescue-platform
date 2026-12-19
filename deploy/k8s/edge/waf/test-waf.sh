@@ -1,17 +1,28 @@
 #!/usr/bin/env bash
 # Tests du WAF (SCRUM-58) : attaques connues => refusées, requêtes normales de l'application => transmises.
 # "refusée" = 403 (ModSecurity) ou 400 / 405 (requête invalide rejetée par Nginx avant même d'arriver à l'application).
-# Usage : bash deploy/k8s/edge/waf/test-waf.sh [URL]     (défaut : http://127.0.0.1:8090)
+# Une attaque ne compte comme refusée que si la page d'erreur est celle du WAF (Nginx) : le vrai site répond aussi 401 ou
+# 403 à un visiteur non connecté, ce qui ne prouve rien sur le WAF.
+# Usage : bash deploy/k8s/edge/waf/test-waf.sh [URL] [attaques]     (défaut : http://127.0.0.1:8090)
+#   attaques : les 10 attaques seulement. À utiliser sur le vrai site, qui refuse à raison certaines requêtes « normales »
+#   du script (sans connexion, ou origine localhost:5173).
 # Code de sortie 0 si tous les tests passent. Ne contient aucune donnée réelle.
 set -u
 URL="${1:-http://127.0.0.1:8090}"
+MODE="${2:-tout}"
+case "$MODE" in tout|attaques) ;; *) echo "Mode inconnu : $MODE (attendu : attaques, ou rien)" >&2; exit 2 ;; esac
 ok=0; ko=0
 
+# resultat <nom> <bloque|passe> <corps de la réponse, puis code HTTP sur la dernière ligne>
 resultat() {
-  local nom="$1" attendu="$2" code="$3"
-  if { [ "$attendu" = bloque ] && [[ "$code" =~ ^(403|400|405)$ ]]; } ||
+  local nom="$1" attendu="$2" reponse="$3"
+  local code="${reponse##*$'\n'}" refus_waf=non
+  [[ "$code" =~ ^(403|400|405)$ && "$reponse" == *"<center>nginx"* ]] && refus_waf=oui
+  if { [ "$attendu" = bloque ] && [ "$refus_waf" = oui ]; } ||
      { [ "$attendu" = passe ] && [[ "$code" =~ ^[23] ]]; }; then
     printf '  OK   %-55s %s\n' "$nom" "$code"; ok=$((ok+1))
+  elif [ "$attendu" = bloque ] && [[ "$code" =~ ^4 ]]; then
+    printf '  ECHEC %-54s %s (refusé par le site, pas par le WAF)\n' "$nom" "$code"; ko=$((ko+1))
   else
     printf '  ECHEC %-54s %s (attendu : %s)\n' "$nom" "$code" "$attendu"; ko=$((ko+1))
   fi
@@ -20,15 +31,15 @@ resultat() {
 # verifier <nom> <bloque|passe> <arguments curl...>
 verifier() {
   local nom="$1" attendu="$2"; shift 2
-  resultat "$nom" "$attendu" "$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 "$@")"
+  resultat "$nom" "$attendu" "$(curl -s -w '\n%{http_code}' --max-time 10 "$@" | tr -d '\0')"
 }
 
 # json <nom> <bloque|passe> <méthode> <chemin> <corps> : le corps passe par l'entrée standard, en UTF-8 intact
 # (sous Windows, curl réencode les arguments de la ligne de commande et casserait les accents)
 json() {
   local nom="$1" attendu="$2" methode="$3" chemin="$4" corps="$5"
-  resultat "$nom" "$attendu" "$(printf '%s' "$corps" | curl -s -o /dev/null -w '%{http_code}' --max-time 10 \
-    -X "$methode" -H 'Content-Type: application/json' --data-binary @- "$URL$chemin")"
+  resultat "$nom" "$attendu" "$(printf '%s' "$corps" | curl -s -w '\n%{http_code}' --max-time 10 \
+    -X "$methode" -H 'Content-Type: application/json' --data-binary @- "$URL$chemin" | tr -d '\0')"
 }
 
 echo "== Attaques : doivent être bloquées (403)"
@@ -44,6 +55,7 @@ verifier "Log4Shell dans un en-tête"                 bloque -H 'User-Agent: ${j
 verifier "Scanner connu (sqlmap)"                    bloque -A 'sqlmap/1.8' "$URL/api/offers"
 verifier "Méthode non autorisée (TRACE)"             bloque -X TRACE "$URL/api/offers"
 
+if [ "$MODE" = tout ]; then
 echo "== Requêtes normales : doivent passer"
 verifier "Page d'accueil"                            passe "$URL/"
 verifier "Liste des offres"                          passe "$URL/api/offers/available"
@@ -57,6 +69,7 @@ verifier "Suppression d'offre (DELETE)"              passe -X DELETE "$URL/api/o
 json "Avis normal avec apostrophe" passe POST "/api/reviews" "{\"merchantId\":1,\"rating\":5,\"comment\":\"Très bon accueil, l'équipe est sympa !\"}"
 verifier "Préflight CORS (OPTIONS)"                  passe -X OPTIONS -H 'Origin: http://localhost:5173' \
   -H 'Access-Control-Request-Method: PUT' "$URL/api/offers/42"
+fi
 
 echo
 echo "Résultat : $ok OK, $ko échec(s)"

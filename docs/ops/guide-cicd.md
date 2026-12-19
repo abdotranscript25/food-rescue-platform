@@ -67,12 +67,12 @@ Déclenchement : chaque PR vers `main`, chaque push sur `main`, ou à la main (o
 
 ## 5. Publier une version sur la recette
 
-### 5.1 Adresse de l'API dans le frontend (à régler avant le premier déploiement)
+### 5.1 Adresse de l'API dans le frontend
 
 L'adresse de l'API est écrite dans l'image du frontend **au moment du build**, depuis la variable GitHub `VITE_API_URL`.
 Sans cette variable, l'image appelle `http://localhost:8080` : le site s'affiche, mais aucune donnée ne se charge.
 
-Réglage (administrateur du dépôt) : Settings → Secrets and variables → Actions → onglet **Variables** →
+Réglée depuis le 19 décembre 2026. Pour la modifier (administrateur du dépôt) : Settings → Secrets and variables → Actions → onglet **Variables** →
 `VITE_API_URL` = `https://k3s-3.tail917879.ts.net`, sans `/` final. Relancer ensuite le pipeline sur `main`
 pour publier une nouvelle image. Cette variable n'est pas un secret : elle est visible dans le navigateur.
 

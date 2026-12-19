@@ -92,6 +92,12 @@ spec:
               mountPath: /etc/modsecurity.d/owasp-crs/rules/REQUEST-900-EXCLUSION-RULES-BEFORE-CRS.conf
               subPath: exclusions-avant-crs.conf
               readOnly: true
+          # Jusqu'à 2 minutes pour démarrer : livenessProbe n'agit qu'ensuite, un démarrage lent n'est donc plus tué
+          startupProbe:
+            tcpSocket:
+              port: http
+            periodSeconds: 5
+            failureThreshold: 24
           readinessProbe:
             tcpSocket:
               port: http

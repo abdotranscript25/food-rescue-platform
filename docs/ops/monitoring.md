@@ -135,6 +135,9 @@ Depuis le PC, passer par un tunnel SSH vers k3s-1 (`ssh -N -L 3000:127.0.0.1:300
 
 ## 4. Tests de refus (à joindre au ticket)
 
+Les sous-ressources se testent avec `--subresource` : `kubectl auth can-i get nodes/proxy` est lu comme « lire le
+nœud nommé proxy » et répond `yes` dès que le compte peut lire les nœuds (faux positif).
+
 ```bash
 P=system:serviceaccount:monitoring:prometheus-server
 K=system:serviceaccount:monitoring:prometheus-kube-state-metrics
@@ -143,9 +146,9 @@ for sa in $P $K $A; do
   echo "== $sa"
   kubectl auth can-i list secrets -A --as=$sa           # no
   kubectl auth can-i list configmaps -A --as=$sa        # no
-  kubectl auth can-i get nodes/proxy --as=$sa           # no
-  kubectl auth can-i create pods/exec -A --as=$sa       # no
-  kubectl auth can-i get pods/log -A --as=$sa           # no
+  kubectl auth can-i get nodes --subresource=proxy --as=$sa      # no
+  kubectl auth can-i create pods --subresource=exec -A --as=$sa  # no
+  kubectl auth can-i get pods --subresource=log -A --as=$sa      # no
 done
 # Les comptes OPS limités n'ont aucun droit dans le monitoring
 kubectl auth can-i create pods -n monitoring-collecte --as=system:serviceaccount:foodrescue-access:ops-hiba   # no

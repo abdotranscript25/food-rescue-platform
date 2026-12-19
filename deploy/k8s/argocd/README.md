@@ -60,6 +60,12 @@ kubectl -n foodrescue-app get deployments,pods,pvc
 
 Conserver le SHA synchronisé et les états Healthy et Synced. Tester les parcours métier et la persistance. Après validation, activer la synchronisation automatique avec `kubectl apply -k deploy/k8s/argocd/auto`. Vérifier la politique effective avec `argocd app get foodrescue-app`. Cette commande de bootstrap reste distincte de la synchronisation des applications. Les changements de main qui modifient le rendu, y compris dans base, seront alors appliqués automatiquement. La correction de dérive est active, le prune est désactivé. Protéger product-uploads et vérifier la sauvegarde et la rétention du volume.
 
+## Routage de recette par Traefik interne
+
+Le manifeste `deploy/k8s/edge/ingress-recette.yaml` est géré séparément par l’équipe OPS dans `foodrescue-app`. Les 33 objets de l’Application Argo CD restent inchangés. Ne pas appliquer l’Ingress de `review`. Vérifier que la classe `traefik-internal` est installée et que le WAF transmet l’hôte `k3s-3.tail917879.ts.net`. Si l’origine change, mettre à jour aussi cet Ingress dans la PR de promotion.
+
+Avant la mise en service, vérifier si un Ingress du même nom existe déjà et coordonner sa gestion avec SCRUM-58. Valider sans déployer avec `kubectl apply --dry-run=server -n foodrescue-app -f deploy/k8s/edge/ingress-recette.yaml`. Une fois les Services disponibles et le routage approuvé, l’opérateur autorisé applique ce fichier avec `kubectl apply -n foodrescue-app -f deploy/k8s/edge/ingress-recette.yaml`. Depuis le réseau Tailscale, vérifier que `/api` rejoint api-gateway et que `/` rejoint frontend sur le domaine HTTPS de recette.
+
 ## Retour arrière via Git
 
 À partir de la deuxième version, ouvrir une branche depuis main et exécuter `git revert <SHA_DU_COMMIT_DE_PROMOTION>` pour une promotion squashée. Contrôler le rendu avec les références précédentes, vérifier la compatibilité des migrations puis faire relire et fusionner la PR. En mode manuel, synchroniser à nouveau. Dans les deux modes, vérifier Healthy, Synced, les digests précédents et la persistance. Conserver la preuve pour SCRUM-61. Le revert ne restaure ni la base ni les médias. Ne pas annuler la première promotion en effaçant le dossier de recette.

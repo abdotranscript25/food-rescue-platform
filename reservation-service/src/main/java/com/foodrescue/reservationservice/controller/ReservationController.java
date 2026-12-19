@@ -228,9 +228,9 @@ public class ReservationController {
         Reservation reservation = reservationRepository.findById(id)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Réservation introuvable."));
 
-        // ⬇️ AJOUT : un client simple ne peut lire que sa propre réservation (marchands, admin et services internes inchangés)
-        if (!isPrivileged(authentication) && !hasAuthority(authentication, "ROLE_MERCHANT")) {
-            assertOwnerOrPrivileged(reservation.getConsumerId(), authentication, authHeader);
+        // Lecture réservée au client concerné, au marchand de l'offre, à l'administration et aux services internes (SCRUM-63)
+        if (!isPrivileged(authentication) && !isOwner(reservation.getConsumerId(), authentication, authHeader)) {
+            assertMerchantOfOffer(reservation, authentication, authHeader);
         }
 
         return mapToDto(reservation);
@@ -501,22 +501,10 @@ public class ReservationController {
         Reservation reservation = reservationRepository.findById(id)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Réservation introuvable."));
 
-        // ⬇️ AJOUT : seuls l'administration, un livreur ou le marchand propriétaire de l'offre peuvent clôturer
-        if (!isPrivileged(authentication) && !hasAuthority(authentication, "ROLE_DRIVER")) {
-            if (!hasAuthority(authentication, "ROLE_MERCHANT")) {
-                throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Accès refusé.");
-            }
-            OfferResponse offer;
-            try {
-                offer = offerClient.getOfferById(reservation.getOfferId());
-            } catch (Exception e) {
-                log.warn("Impossible de vérifier l'offre pour la clôture de la réservation {} : {}", id, e.getMessage());
-                throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
-                        "Impossible de vérifier l'offre pour le moment. Veuillez réessayer.");
-            }
-            if (!isOwner(offer.getMerchantId(), authentication, authHeader)) {
-                throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Cette réservation ne concerne pas l'une de vos offres.");
-            }
+        // Clôture par l'administration, le marchand de l'offre, ou delivery-service (jeton système) : c'est lui qui vérifie
+        // que la course est bien assignée au livreur. Un livreur ne peut donc pas clôturer directement (SCRUM-63)
+        if (!isPrivileged(authentication)) {
+            assertMerchantOfOffer(reservation, authentication, authHeader);
         }
         // ----------------------------------
 
@@ -590,6 +578,24 @@ public class ReservationController {
         } catch (Exception e) {
             log.warn("Vérification de propriété impossible : {}", e.getMessage());
             return false;
+        }
+    }
+
+    // L'appelant doit être le marchand qui a publié l'offre réservée
+    private void assertMerchantOfOffer(Reservation reservation, Authentication authentication, String authHeader) {
+        if (!hasAuthority(authentication, "ROLE_MERCHANT")) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Accès refusé.");
+        }
+        OfferResponse offer;
+        try {
+            offer = offerClient.getOfferById(reservation.getOfferId());
+        } catch (Exception e) {
+            log.warn("Impossible de vérifier l'offre de la réservation {} : {}", reservation.getId(), e.getMessage());
+            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
+                    "Impossible de vérifier l'offre pour le moment. Veuillez réessayer.");
+        }
+        if (offer == null || !isOwner(offer.getMerchantId(), authentication, authHeader)) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Cette réservation ne concerne pas l'une de vos offres.");
         }
     }
 

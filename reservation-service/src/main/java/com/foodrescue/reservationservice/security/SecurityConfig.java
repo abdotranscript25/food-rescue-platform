@@ -36,10 +36,10 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.GET, "/api/reservations/**")
                         .hasAnyAuthority("ROLE_SYSTEM", "ROLE_CONSUMER", "ROLE_MERCHANT", "ROLE_ADMIN")
 
-                        // ⬇️ MODIFIÉ : ROLE_DRIVER permet au livreur de clôturer la livraison
+                        // Pas de ROLE_DRIVER : la clôture après livraison vient de delivery-service, avec un jeton système
                         // ⬇️ AJOUT : ROLE_SYSTEM permet au payment-service d'annuler une réservation dont la session de paiement a expiré
                         .requestMatchers(HttpMethod.PUT, "/api/reservations/**")
-                        .hasAnyAuthority("ROLE_SYSTEM", "ROLE_DRIVER", "ROLE_CONSUMER", "ROLE_MERCHANT", "ROLE_ADMIN")
+                        .hasAnyAuthority("ROLE_SYSTEM", "ROLE_CONSUMER", "ROLE_MERCHANT", "ROLE_ADMIN")
 
                         .requestMatchers(HttpMethod.DELETE, "/api/reservations/**")
                         .hasAuthority("ROLE_ADMIN")

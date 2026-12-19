@@ -47,11 +47,16 @@ class FeignClientConfigTest {
     }
 
     @Test
-    @DisplayName("Les lectures (GET) utilisent un jeton système, même si une requête utilisateur est en cours")
-    void getCallsShouldUseSystemToken() {
-        currentRequestHasHeader("Bearer jeton-livreur");
-        RequestTemplate template = new RequestTemplate().method(Request.HttpMethod.GET).uri("/api/reservations/100");
+    @DisplayName("Tous les appels utilisent un jeton système, jamais celui du livreur, avec ou sans requête en cours")
+    void callsShouldAlwaysUseSystemToken() {
+        assertSystemToken(new RequestTemplate().method(Request.HttpMethod.PUT).uri("/api/reservations/100/complete"));
 
+        currentRequestHasHeader("Bearer jeton-livreur");
+        assertSystemToken(new RequestTemplate().method(Request.HttpMethod.GET).uri("/api/reservations/100"));
+        assertSystemToken(new RequestTemplate().method(Request.HttpMethod.PUT).uri("/api/reservations/100/complete"));
+    }
+
+    private void assertSystemToken(RequestTemplate template) {
         requestInterceptor.apply(template);
 
         String header = authorizationOf(template);
@@ -60,29 +65,5 @@ class FeignClientConfigTest {
         String token = header.substring(7);
         assertEquals("system", jwtService.extractUserId(token));
         assertTrue(jwtService.extractAuthorities(token).stream().anyMatch(a -> "ROLE_SYSTEM".equals(a.getAuthority())));
-    }
-
-    @Test
-    @DisplayName("Les écritures propagent l'en-tête Authorization de la requête en cours")
-    void writeCallsShouldForwardCurrentAuthorization() {
-        currentRequestHasHeader("Bearer jeton-livreur");
-        RequestTemplate template = new RequestTemplate().method(Request.HttpMethod.PUT).uri("/api/reservations/100/complete");
-
-        requestInterceptor.apply(template);
-
-        assertEquals("Bearer jeton-livreur", authorizationOf(template));
-    }
-
-    @Test
-    @DisplayName("Sans requête en cours (ou sans en-tête), aucun en-tête n'est ajouté pour une écriture")
-    void writeCallsWithoutRequestShouldHaveNoHeader() {
-        RequestTemplate withoutRequest = new RequestTemplate().method(Request.HttpMethod.PUT).uri("/api/reservations/100/complete");
-        requestInterceptor.apply(withoutRequest);
-        assertNull(authorizationOf(withoutRequest));
-
-        RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(new MockHttpServletRequest()));
-        RequestTemplate withoutHeader = new RequestTemplate().method(Request.HttpMethod.PUT).uri("/api/reservations/101/complete");
-        requestInterceptor.apply(withoutHeader);
-        assertNull(authorizationOf(withoutHeader));
     }
 }

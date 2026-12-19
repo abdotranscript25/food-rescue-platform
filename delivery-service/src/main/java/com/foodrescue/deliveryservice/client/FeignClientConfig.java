@@ -2,35 +2,17 @@ package com.foodrescue.deliveryservice.client;
 
 import com.foodrescue.deliveryservice.security.JwtService; // ⬅️ AJOUT
 import feign.RequestInterceptor;
-import feign.RequestTemplate;
-import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
-import org.springframework.web.context.request.RequestContextHolder;
-import org.springframework.web.context.request.ServletRequestAttributes;
 
 @Configuration
 public class FeignClientConfig {
 
     @Bean
     public RequestInterceptor requestInterceptor(JwtService jwtService) { // ⬅️ MODIFIÉ : JwtService injecté pour générer le jeton système
-        return template -> {
-            // ⬇️ AJOUT : la lecture d'une réservation est un appel « de service » : le jeton d'un livreur n'a pas le droit de la lire,
-            // on utilise donc un jeton système (ROLE_SYSTEM).
-            if ("GET".equalsIgnoreCase(template.method())) {
-                template.header("Authorization", "Bearer " + jwtService.generateSystemToken());
-                return;
-            }
-            // ----------------------------------
-
-            ServletRequestAttributes attributes = (ServletRequestAttributes) RequestContextHolder.getRequestAttributes();
-            if (attributes != null) {
-                HttpServletRequest request = attributes.getRequest();
-                String authorizationHeader = request.getHeader("Authorization");
-                if (authorizationHeader != null) {
-                    template.header("Authorization", authorizationHeader);
-                }
-            }
-        };
+        // Les appels vers reservation-service sont des appels « de service » : toujours un jeton système (ROLE_SYSTEM),
+        // jamais celui du livreur, qui n'a le droit ni de lire ni de clôturer une réservation.
+        // DeliveryService vérifie avant chaque clôture que la course est assignée au livreur connecté (SCRUM-63).
+        return template -> template.header("Authorization", "Bearer " + jwtService.generateSystemToken());
     }
 }

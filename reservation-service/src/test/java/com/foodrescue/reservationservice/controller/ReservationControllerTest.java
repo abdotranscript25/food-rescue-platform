@@ -733,17 +733,30 @@ class ReservationControllerTest {
     // ==========================================
 
     @Test
-    @WithMockUser(username = "driver@test.com", roles = "DRIVER")
-    @DisplayName("PUT /api/reservations/{id}/complete : un livreur peut clôturer")
-    void completeReservation_driverShouldWork() throws Exception {
+    @DisplayName("PUT /api/reservations/{id}/complete : delivery-service (jeton système) peut clôturer")
+    void completeReservation_systemShouldWork() throws Exception {
         Reservation reservation = createTestReservation();
         when(userServiceClient.getUserById(CONSUMER_ID)).thenReturn(profile(CONSUMER_ID, ALICE, null, null));
 
-        mockMvc.perform(put("/api/reservations/" + reservation.getId() + "/complete"))
+        mockMvc.perform(put("/api/reservations/" + reservation.getId() + "/complete")
+                        .header("Authorization", "Bearer " + tokenFor("system", "ROLE_SYSTEM")))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("COMPLETED"));
 
         verify(rabbitTemplate, times(1)).convertAndSend(anyString(), anyString(), any(Object.class));
+    }
+
+    // Le livreur termine sa course dans delivery-service, qui vérifie qu'elle lui est assignée (SCRUM-63)
+    @Test
+    @DisplayName("PUT /api/reservations/{id}/complete : un livreur ne peut pas clôturer directement (403)")
+    void completeReservation_driverShouldBeForbidden() throws Exception {
+        Reservation reservation = createTestReservation();
+
+        mockMvc.perform(put("/api/reservations/" + reservation.getId() + "/complete")
+                        .header("Authorization", "Bearer " + tokenFor("driver-1", "ROLE_DRIVER")))
+                .andExpect(status().isForbidden());
+
+        assertEquals(ReservationStatus.CONFIRMED, reservationRepository.findById(reservation.getId()).orElseThrow().getStatus());
     }
 
     @Test
@@ -810,7 +823,7 @@ class ReservationControllerTest {
     }
 
     @Test
-    @WithMockUser(username = "driver@test.com", roles = "DRIVER")
+    @WithMockUser(username = "admin@test.com", roles = "ADMIN")
     @DisplayName("PUT /api/reservations/{id}/complete : pas CONFIRMED → 400")
     void completeReservation_shouldFailIfNotConfirmed() throws Exception {
         Reservation reservation = createTestReservation(ReservationStatus.CANCELLED);
@@ -821,7 +834,7 @@ class ReservationControllerTest {
     }
 
     @Test
-    @WithMockUser(username = "driver@test.com", roles = "DRIVER")
+    @WithMockUser(username = "admin@test.com", roles = "ADMIN")
     @DisplayName("PUT /api/reservations/{id}/complete : 404 si la réservation n'existe pas")
     void completeReservation_shouldReturn404() throws Exception {
         mockMvc.perform(put("/api/reservations/9999/complete"))
@@ -856,13 +869,42 @@ class ReservationControllerTest {
     }
 
     @Test
-    @WithMockUser(username = "martin@test.com", roles = "MERCHANT")
-    @DisplayName("GET /api/reservations/{id} : un commerçant peut consulter (livraison, retrait)")
-    void getReservationById_merchantShouldReturn() throws Exception {
+    @DisplayName("GET /api/reservations/{id} : seul le commerçant de l'offre peut consulter, les autres reçoivent 403")
+    void getReservationById_onlyOfferMerchantShouldRead() throws Exception {
+        Reservation reservation = createTestReservation();
+        when(offerClient.getOfferById(1L)).thenReturn(mockOffer(10));
+
+        mockMvc.perform(get("/api/reservations/" + reservation.getId())
+                        .header("Authorization", "Bearer " + tokenFor(MERCHANT_ID, "ROLE_MERCHANT")))
+                .andExpect(status().isOk());
+        mockMvc.perform(get("/api/reservations/" + reservation.getId())
+                        .header("Authorization", "Bearer " + tokenFor("other-merchant", "ROLE_MERCHANT")))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    @DisplayName("GET /api/reservations/{id} : un commerçant lit la réservation qu'il a faite lui-même")
+    void getReservationById_merchantShouldReadOwnPurchase() throws Exception {
         Reservation reservation = createTestReservation();
 
-        mockMvc.perform(get("/api/reservations/" + reservation.getId()))
+        mockMvc.perform(get("/api/reservations/" + reservation.getId())
+                        .header("Authorization", "Bearer " + tokenFor(CONSUMER_ID, "ROLE_MERCHANT")))
                 .andExpect(status().isOk());
+    }
+
+    @Test
+    @DisplayName("GET /api/reservations/{id} : offre invérifiable → 503, offre inconnue → 403")
+    void getReservationById_shouldRefuseWhenOfferCannotBeChecked() throws Exception {
+        Reservation reservation = createTestReservation();
+        String merchant = "Bearer " + tokenFor(MERCHANT_ID, "ROLE_MERCHANT");
+
+        when(offerClient.getOfferById(1L)).thenThrow(new RuntimeException("offer-service down"));
+        mockMvc.perform(get("/api/reservations/" + reservation.getId()).header("Authorization", merchant))
+                .andExpect(status().isServiceUnavailable());
+
+        Mockito.reset(offerClient); // renvoie null : offre inconnue
+        mockMvc.perform(get("/api/reservations/" + reservation.getId()).header("Authorization", merchant))
+                .andExpect(status().isForbidden());
     }
 
     @Test

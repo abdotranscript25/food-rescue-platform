@@ -72,10 +72,11 @@ spring:
           predicates:
             - Path=/api/products/**
 
+      # Uniquement les routes déclarées ci-dessus. Les routes automatiques (/auth-service/**, /offer-service/**...)
+      # contourneraient la limite de connexion et les blocages de chemins (SCRUM-63).
       discovery:
         locator:
-          enabled: true
-          lower-case-service-id: true
+          enabled: false
 
 eureka:
   client:
@@ -89,7 +90,8 @@ app:
     allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:5173,http://localhost:3000}
   rate-limit:
     auth-per-minute: ${RATE_LIMIT_AUTH_PER_MINUTE:30}                # requêtes de connexion/inscription par minute et par IP
-    trust-forwarded-for: ${RATE_LIMIT_TRUST_FORWARDED_FOR:false}     # true seulement derrière un reverse proxy de confiance
+    # Réseaux des reverse proxys de confiance (10.42.0.0/16 sur le cluster). Vide : X-Forwarded-For n'est pas lu par la limite
+    trusted-proxies: ${RATE_LIMIT_TRUSTED_PROXIES:}
 
 # ⬇️ AJOUT POUR PROMETHEUS ⬇️
 management:

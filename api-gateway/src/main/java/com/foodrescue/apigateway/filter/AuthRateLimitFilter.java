@@ -1,5 +1,8 @@
 package com.foodrescue.apigateway.filter;
 
+import io.netty.handler.ipfilter.IpFilterRuleType;
+import io.netty.handler.ipfilter.IpSubnetFilterRule;
+import io.netty.util.NetUtil;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.cloud.gateway.filter.GatewayFilterChain;
@@ -13,13 +16,17 @@ import org.springframework.http.server.reactive.ServerHttpRequest;
 import org.springframework.http.server.reactive.ServerHttpResponse;
 import org.springframework.stereotype.Component;
 import org.springframework.web.server.ServerWebExchange;
+import org.springframework.web.util.pattern.PathPattern;
+import org.springframework.web.util.pattern.PathPatternParser;
 import reactor.core.publisher.Mono;
 
+import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
-import java.util.Set;
+import java.util.List;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.LongSupplier;
+import java.util.stream.Stream;
 
 // Limite de débit par adresse IP sur les routes sensibles d'authentification (connexion, inscription, code MFA).
 // Complète le blocage par compte de l'auth-service : celui-ci protège UN compte, ce filtre protège contre une même machine qui
@@ -27,7 +34,10 @@ import java.util.function.LongSupplier;
 @Component
 public class AuthRateLimitFilter implements GlobalFilter, Ordered {
 
-    private static final Set<String> LIMITED_PATHS = Set.of("/api/auth/login", "/api/auth/register", "/api/auth/mfa/validate");
+    // Comparés comme les routes de la Gateway : /api/auth/%6Cogin ne contourne pas la limite
+    private static final List<PathPattern> LIMITED_PATHS =
+            Stream.of("/api/auth/login", "/api/auth/register", "/api/auth/mfa/validate")
+                    .map(PathPatternParser.defaultInstance::parse).toList();
     private static final long WINDOW_MS = 60_000L;
     private static final int MAX_TRACKED_CLIENTS = 10_000;
 
@@ -38,26 +48,27 @@ public class AuthRateLimitFilter implements GlobalFilter, Ordered {
 
     private final ConcurrentHashMap<String, Window> windows = new ConcurrentHashMap<>();
     private final int maxRequestsPerMinute;
-    private final boolean trustForwardedFor;
+    private final List<IpSubnetFilterRule> trustedProxies;
     private final LongSupplier clock;
 
     @Autowired
     public AuthRateLimitFilter(@Value("${app.rate-limit.auth-per-minute:30}") int maxRequestsPerMinute,
-                               @Value("${app.rate-limit.trust-forwarded-for:false}") boolean trustForwardedFor) {
-        this(maxRequestsPerMinute, trustForwardedFor, System::currentTimeMillis);
+                               @Value("${app.rate-limit.trusted-proxies:}") List<String> trustedProxies) {
+        this(maxRequestsPerMinute, trustedProxies, System::currentTimeMillis);
     }
 
     // Constructeur de test : horloge injectable
-    AuthRateLimitFilter(int maxRequestsPerMinute, boolean trustForwardedFor, LongSupplier clock) {
+    AuthRateLimitFilter(int maxRequestsPerMinute, List<String> trustedProxies, LongSupplier clock) {
         this.maxRequestsPerMinute = maxRequestsPerMinute;
-        this.trustForwardedFor = trustForwardedFor;
+        this.trustedProxies = trustedProxies.stream().map(String::trim).filter(cidr -> !cidr.isEmpty())
+                .map(AuthRateLimitFilter::parseCidr).toList();
         this.clock = clock;
     }
 
     @Override
     public Mono<Void> filter(ServerWebExchange exchange, GatewayFilterChain chain) {
         ServerHttpRequest request = exchange.getRequest();
-        if (request.getMethod() != HttpMethod.POST || !LIMITED_PATHS.contains(request.getPath().value())) {
+        if (request.getMethod() != HttpMethod.POST || !isLimited(request)) {
             return chain.filter(exchange);
         }
 
@@ -93,18 +104,37 @@ public class AuthRateLimitFilter implements GlobalFilter, Ordered {
         return response.writeWith(Mono.just(buffer));
     }
 
+    private static boolean isLimited(ServerHttpRequest request) {
+        return LIMITED_PATHS.stream().anyMatch(pattern -> pattern.matches(request.getPath().pathWithinApplication()));
+    }
+
+    // Derrière des proxys de confiance (WAF, Traefik), chacun ajoute à droite de X-Forwarded-For l'adresse qui l'a appelé.
+    // On lit donc de droite à gauche : la première adresse qui n'est pas un de nos proxys est le client.
+    // Ce qui est plus à gauche a pu être inventé par le client : on ne s'en sert jamais.
     private String clientKey(ServerHttpRequest request) {
-        if (trustForwardedFor) {
-            String forwarded = request.getHeaders().getFirst("X-Forwarded-For");
-            if (forwarded != null && !forwarded.isBlank()) {
-                String first = forwarded.split(",")[0].trim();
-                if (!first.isEmpty() && first.length() <= 45) {
-                    return first;
+        if (!trustedProxies.isEmpty()) {
+            String[] hops = request.getHeaders().getValuesAsList("X-Forwarded-For").toArray(String[]::new);
+            for (int i = hops.length - 1; i >= 0; i--) {
+                InetAddress address = NetUtil.createInetAddressFromIpAddressString(hops[i].trim());
+                if (address == null) {
+                    break; // vide ou illisible
+                }
+                InetSocketAddress hop = new InetSocketAddress(address, 0);
+                if (trustedProxies.stream().noneMatch(proxy -> proxy.matches(hop))) {
+                    return address.getHostAddress();
                 }
             }
         }
         InetSocketAddress remote = request.getRemoteAddress();
         return (remote != null && remote.getAddress() != null) ? remote.getAddress().getHostAddress() : "unknown";
+    }
+
+    private static IpSubnetFilterRule parseCidr(String cidr) {
+        String[] parts = cidr.split("/");
+        if (parts.length != 2) {
+            throw new IllegalArgumentException("Réseau de confiance invalide (attendu : adresse/préfixe) : " + cidr);
+        }
+        return new IpSubnetFilterRule(parts[0], Integer.parseInt(parts[1]), IpFilterRuleType.ACCEPT);
     }
 
     // Évite que la table grossisse indéfiniment : on oublie les adresses inactives depuis plus d'une fenêtre

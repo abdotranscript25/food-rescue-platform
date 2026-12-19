@@ -43,7 +43,7 @@ server:
     storageClass: local-path
     size: 8Gi
   retention: 7d
-  retentionSize: 6GB
+  retentionSize: 2GB          # k3s-1 a peu de disque libre (environ 9 Go) : garder de la marge
   global:
     scrape_interval: 30s
     scrape_timeout: 10s
@@ -161,6 +161,11 @@ scrapeConfigs:
           names: [kube-system]
     relabel_configs:
       - source_labels: [__meta_kubernetes_service_name]
+        action: keep
+        regex: hubble-metrics
+      # La découverte ajoute aussi les autres ports du pod Cilium (4244 serveur Hubble, 9879 santé de l'agent) :
+      # ne garder que le port du Service, sinon Prometheus tente ces ports (bloqués par les règles réseau).
+      - source_labels: [__meta_kubernetes_endpointslice_port_name]
         action: keep
         regex: hubble-metrics
       - source_labels: [__meta_kubernetes_pod_node_name]

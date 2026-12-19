@@ -24,7 +24,7 @@ Application : http://localhost:5173 — API Gateway : http://localhost:8080 — 
 |---|---|
 | Installation et lancement local | [docs/installation-locale.md](docs/installation-locale.md) |
 | Décision de déploiement (ADR) | [docs/adr/ADR-001-deployment-strategy.md](docs/adr/ADR-001-deployment-strategy.md) |
-| Architecture de déploiement, réseau, GitOps | [docs/architecture/](docs/architecture/) |
+| Architecture : composants, parcours, sécurité, limites | [docs/architecture/README.md](docs/architecture/README.md) |
 | Pipeline CI/CD, publication, retour arrière | [docs/ops/guide-cicd.md](docs/ops/guide-cicd.md) |
 | Exploitation : contrôles, dépannage, incidents | [docs/ops/guide-exploitation.md](docs/ops/guide-exploitation.md) |
 | Cluster K3s, accès de l'équipe OPS | [docs/ops/installation-cluster.md](docs/ops/installation-cluster.md) |

@@ -13,10 +13,12 @@ connexions PostgreSQL et RabbitMQ.
 | `foodrescue-infra.yaml` | refus par défaut, DNS, entrées PostgreSQL et RabbitMQ | administrateur du cluster |
 | `cilium-edge.yaml` | DNS vers kube-dns uniquement (sans inspection DNS), entrée du WAF depuis l'hôte k3s-3 (tailscale serve), sortie de Traefik vers l'API Kubernetes | administrateur du cluster, **avant** `foodrescue-edge.yaml` |
 | `foodrescue-edge.yaml` | refus par défaut ; WAF -> Traefik -> api-gateway / frontend uniquement | OPS de `foodrescue-edge` |
+| `cilium-monitoring.yaml` | sorties du monitoring vers l'API Kubernetes, le kubelet (10250) et Hubble (9965) (SCRUM-75) | administrateur du cluster, **avant** `monitoring.yaml` |
+| `monitoring.yaml` | refus par défaut dans `monitoring` et `monitoring-collecte` ; Alloy -> Loki, Grafana -> Prometheus / Loki, Prometheus -> cibles (SCRUM-75) | administrateur du cluster |
 | `test-blocage-hubble.yaml` | test isolé de blocage dans un namespace jetable (SCRUM-73) | — |
 
 Ordre d'application : `cilium-dns.yaml`, puis les deux autres règles Cilium, puis `foodrescue-app.yaml` et
-`foodrescue-infra.yaml`. Appliquer le refus par défaut sans la règle DNS couperait la résolution de noms de tous les pods.
+`foodrescue-infra.yaml`. Monitoring : `cilium-monitoring.yaml` puis `monitoring.yaml`. Appliquer le refus par défaut sans la règle DNS couperait la résolution de noms de tous les pods.
 
 Règles à respecter en modifiant ces fichiers :
 - aucune NetworkPolicy standard ne doit ouvrir le port 8081 d'offer-service : une règle L4 sans filtre HTTP
@@ -53,13 +55,19 @@ ouvrir le réseau.
 | delivery, user, reservation, payment, notification | RabbitMQ (`foodrescue-infra`) | 5672 | événements |
 | payment-service | `api.stripe.com` | 443 | paiements Stripe (mode test) |
 | Job d'initialisation, sauvegardes | PostgreSQL | 5432 | administration des bases |
+| Prometheus (`monitoring`) | microservices sauf offer-service, frontend et eureka-server | port du service | `/actuator/prometheus` |
+| Prometheus | offer-service | 8081 | règle L7 : `GET /actuator/prometheus` uniquement |
+| Prometheus | RabbitMQ | 15692 | métriques (plugin `rabbitmq_prometheus`) |
+| Prometheus | kube-state-metrics, kubelet, Hubble, API Kubernetes | 8080, 10250, 9965, 6443 | état du cluster, CPU / mémoire, flux réseau |
+| Alloy (`monitoring-collecte`) | Loki | 3100 | envoi des logs |
+| Grafana | Prometheus, Loki | 9090, 3100 | tableaux de bord |
 
 Règle HTTP (L7) sur offer-service : `PUT /api/offers/{id}/decrement` et `/increment` (gestion du stock) ne sont
 acceptés que depuis reservation-service. Depuis la Gateway, seules les routes publiques passent.
 
 Non couvert pour l'instant :
 - SMTP de notification-service : identifiants fictifs, à ajouter avec un vrai compte (`smtp.gmail.com:587`) ;
-- Prometheus : aucune collecte de métriques n'est déployée sur le cluster ;
+- métriques de PostgreSQL : pas d'exportateur déployé (seuls ses logs sont collectés) ;
 
 ## Validation avant application
 

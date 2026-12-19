@@ -1,4 +1,5 @@
-# Services internes uniquement dans foodrescue-app, foodrescue-infra et foodrescue-edge (SCRUM-77, SCRUM-58)
+# Services internes uniquement dans foodrescue-app, foodrescue-infra, foodrescue-edge et le monitoring
+# (SCRUM-77, SCRUM-58, SCRUM-75 : Grafana, Prometheus et Loki restent en ClusterIP, accès par port-forward)
 #
 # Risque couvert : Argo CD (AppProject foodrescue-app) et les comptes OPS limités (rôle admin, SCRUM-72) peuvent
 # créer des Services. Un Service NodePort ou LoadBalancer (ServiceLB de K3s) ouvrirait un port sur toutes les
@@ -40,4 +41,4 @@ spec:
       matchExpressions:
         - key: kubernetes.io/metadata.name
           operator: In
-          values: ["foodrescue-app", "foodrescue-infra", "foodrescue-edge"]
+          values: ["foodrescue-app", "foodrescue-infra", "foodrescue-edge", "monitoring", "monitoring-collecte"]

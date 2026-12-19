@@ -1,0 +1,171 @@
+# Valeurs Helm de Prometheus (SCRUM-75 / SCRUM-38)
+# Chart : prometheus-community/prometheus 31.3.1 (Prometheus v3.17.0)
+#   empreinte du paquet : sha256:4de944ff7a9db1590fbc7558e0fd453d479b660e3f7a2ce7badff63aea19d8ec
+# Installation : docs/ops/monitoring.md
+#
+# Choix :
+# - namespace monitoring en Pod Security « restricted » : non-root, seccomp, aucune capacité, système de fichiers en
+#   lecture seule (valeurs par défaut du chart, conservées) ;
+# - droits fournis par deploy/k8s/monitoring/rbac.yaml (rbac.create=false) : pas de Secrets, pas de nodes/proxy ;
+# - pas de node-exporter (il exige hostNetwork, hostPID et hostPath), pas d'Alertmanager ni de Pushgateway pour
+#   l'instant : les alertes de SCRUM-38 passeront par Grafana ;
+# - images figées par empreinte (digest) ;
+# - accès uniquement par kubectl port-forward : Service ClusterIP, aucune exposition.
+
+rbac:
+  create: false
+
+serviceAccounts:
+  server:
+    create: true
+    name: prometheus-server
+
+configmapReload:
+  prometheus:
+    image:
+      repository: quay.io/prometheus-operator/prometheus-config-reloader
+      tag: v0.96.0
+      digest: sha256:02d6d5a3370df886addab82bc6c117c7b103899964e886d919a12bdd3a775a2d
+    resources:
+      requests: { cpu: 10m, memory: 32Mi }
+      limits: { memory: 64Mi }
+
+server:
+  image:
+    repository: quay.io/prometheus/prometheus
+    tag: v3.17.0
+    digest: sha256:6f3b8b7ead4fb2d146b89503b5d244ee51dfa58316badee0fabbbca78c141438
+  # k3s-1 : nœud d'infrastructure (stockage local-path)
+  nodeSelector:
+    foodrescue/role: infra
+  persistentVolume:
+    enabled: true
+    storageClass: local-path
+    size: 8Gi
+  retention: 7d
+  retentionSize: 6GB
+  global:
+    scrape_interval: 30s
+    scrape_timeout: 10s
+    evaluation_interval: 30s
+  resources:
+    requests: { cpu: 100m, memory: 512Mi }
+    limits: { memory: 1536Mi }
+  service:
+    type: ClusterIP
+
+alertmanager:
+  enabled: false
+prometheus-pushgateway:
+  enabled: false
+prometheus-node-exporter:
+  enabled: false
+
+# kube-state-metrics : état des Deployments, pods, redémarrages. La liste des collecteurs fixe aussi ses droits :
+# ni secrets ni configmaps (le chart ne lui donne que la lecture des ressources listées).
+kube-state-metrics:
+  enabled: true
+  image:
+    registry: registry.k8s.io
+    repository: kube-state-metrics/kube-state-metrics
+    tag: v2.21.0
+    sha: f087de8d12aa88c73469aaec9e72371c299bab95ee662144ba7a31ce848b0b47
+  collectors:
+    - cronjobs
+    - daemonsets
+    - deployments
+    - jobs
+    - namespaces
+    - nodes
+    - persistentvolumeclaims
+    - pods
+    - replicasets
+    - services
+    - statefulsets
+  nodeSelector:
+    foodrescue/role: infra
+  resources:
+    requests: { cpu: 10m, memory: 64Mi }
+    limits: { memory: 128Mi }
+
+# Cibles de collecte. Les tâches par défaut du chart qui ne servent pas sont désactivées ; les autres sont écrites
+# explicitement pour savoir exactement ce qui est interrogé (et ouvert dans les règles réseau).
+scrapeConfigs:
+  kubernetes-service-endpoints:
+    enabled: false
+  kubernetes-service-endpoints-slow:
+    enabled: false
+  prometheus-pushgateway:
+    enabled: false
+  kubernetes-services:
+    enabled: false
+  kubernetes-pods:
+    enabled: false
+  kubernetes-pods-slow:
+    enabled: false
+  # Conservées telles quelles : prometheus, kubernetes-api-servers, kubernetes-nodes (kubelet :10250/metrics),
+  # kubernetes-nodes-cadvisor (kubelet :10250/metrics/cadvisor, CPU et mémoire par conteneur).
+
+  # Microservices Spring Boot : /actuator/prometheus sur le port « http » de chaque pod de foodrescue-app.
+  # Exclus : le frontend (nginx) et eureka-server (discovery-service n'a ni Actuator ni Micrometer Prometheus).
+  foodrescue-actuator:
+    metrics_path: /actuator/prometheus
+    kubernetes_sd_configs:
+      - role: pod
+        namespaces:
+          names: [foodrescue-app]
+    relabel_configs:
+      - source_labels: [__meta_kubernetes_pod_label_foodrescue_role]
+        action: keep
+        regex: app
+      - source_labels: [__meta_kubernetes_pod_label_app_kubernetes_io_name]
+        action: drop
+        regex: frontend|eureka-server
+      - source_labels: [__meta_kubernetes_pod_container_port_name]
+        action: keep
+        regex: http
+      - source_labels: [__meta_kubernetes_pod_label_app_kubernetes_io_name]
+        target_label: service
+      - source_labels: [__meta_kubernetes_namespace]
+        target_label: namespace
+      - source_labels: [__meta_kubernetes_pod_name]
+        target_label: pod
+
+  # RabbitMQ : plugin rabbitmq_prometheus (port 15692), activé dans l'image officielle
+  rabbitmq:
+    kubernetes_sd_configs:
+      - role: pod
+        namespaces:
+          names: [foodrescue-infra]
+    relabel_configs:
+      - source_labels: [__meta_kubernetes_pod_label_app]
+        action: keep
+        regex: rabbitmq
+      - source_labels: [__meta_kubernetes_pod_container_port_name]
+        action: keep
+        regex: amqp
+      - source_labels: [__meta_kubernetes_pod_ip]
+        target_label: __address__
+        replacement: $1:15692
+      - source_labels: [__meta_kubernetes_namespace]
+        target_label: namespace
+      - source_labels: [__meta_kubernetes_pod_name]
+        target_label: pod
+
+  # Hubble : flux, verdicts (paquets bloqués), DNS, HTTP. Service hubble-metrics créé par Cilium
+  # (infra/cilium/values.yaml, hubble.metrics), port 9965 sur chaque nœud.
+  hubble:
+    kubernetes_sd_configs:
+      - role: endpointslice
+        namespaces:
+          names: [kube-system]
+    relabel_configs:
+      - source_labels: [__meta_kubernetes_service_name]
+        action: keep
+        regex: hubble-metrics
+      - source_labels: [__meta_kubernetes_pod_node_name]
+        target_label: node
+
+  kube-state-metrics:
+    static_configs:
+      - targets: ["prometheus-kube-state-metrics.monitoring.svc:8080"]

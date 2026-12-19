@@ -60,3 +60,17 @@ spec:
             http:
               - method: GET
                 path: "/api/offers/[^/]+"
+    # Prometheus (namespace monitoring, SCRUM-75) : métriques uniquement
+    - fromEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: monitoring
+            app.kubernetes.io/name: prometheus
+            app.kubernetes.io/component: server
+      toPorts:
+        - ports:
+            - port: "8081"
+              protocol: TCP
+          rules:
+            http:
+              - method: GET
+                path: "/actuator/prometheus"

@@ -256,5 +256,44 @@ spec:
       ports:
         - port: 8088
           protocol: TCP
-# notification-service n'a aucune règle d'entrée : il ne reçoit que des messages RabbitMQ (connexion sortante).
+---
+# 8. Entrée de Prometheus (namespace monitoring, SCRUM-75) : lecture de /actuator/prometheus sur le port de chaque
+# service. Exclus : offer-service (son port 8081 ne s'ouvre que par la règle HTTP L7, qui autorise Prometheus sur
+# GET /actuator/prometheus uniquement), le frontend et eureka-server (pas de métriques Prometheus).
+# Risque accepté : au niveau L4, Prometheus pourrait appeler d'autres routes de ces services. Il n'est joignable
+# que par port-forward (aucune exposition), et les routes métier exigent un JWT.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: entree-prometheus
+  namespace: foodrescue-app
+spec:
+  podSelector:
+    matchExpressions:
+      - key: foodrescue/role
+        operator: In
+        values: [app]
+      - key: app.kubernetes.io/name
+        operator: NotIn
+        values: [offer-service, frontend, eureka-server]
+  policyTypes: ["Ingress"]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: monitoring
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: prometheus
+              app.kubernetes.io/component: server
+      ports:
+        - { port: 8080, protocol: TCP }   # api-gateway
+        - { port: 8082, protocol: TCP }   # reservation-service
+        - { port: 8083, protocol: TCP }   # auth-service
+        - { port: 8084, protocol: TCP }   # user-service
+        - { port: 8085, protocol: TCP }   # notification-service
+        - { port: 8086, protocol: TCP }   # payment-service
+        - { port: 8087, protocol: TCP }   # product-service
+        - { port: 8088, protocol: TCP }   # delivery-service
+# notification-service ne reçoit, en dehors de Prometheus (règle 8), que des messages RabbitMQ (connexion sortante).
 # offer-service n'a volontairement aucune règle ici : son entrée est définie par cilium-offer-service-http.yaml.

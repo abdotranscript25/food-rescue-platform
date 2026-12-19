@@ -1,0 +1,270 @@
+# Network Policies des namespaces monitoring et monitoring-collecte (SCRUM-75)
+#
+# Refus par défaut, puis seuls les flux du monitoring :
+#   Alloy (monitoring-collecte)  -> Loki 3100
+#   Grafana                      -> Prometheus 9090, Loki 3100
+#   Prometheus                   -> kube-state-metrics 8080, microservices (/actuator/prometheus), RabbitMQ 15692
+# Les flux vers l'API Kubernetes, le kubelet (10250) et Hubble (9965), qui sont sur les nœuds et non dans des pods,
+# sont dans cilium-monitoring.yaml.
+# L'accès à Grafana et Prometheus se fait par kubectl port-forward : ce tunnel passe par le kubelet et n'est pas
+# concerné par ces règles. Aucun pod du cluster ne peut joindre Grafana, Prometheus ou Loki sans y être autorisé ici.
+#
+# Application (administrateur du cluster, APRÈS cilium-monitoring.yaml) :
+#   kubectl apply -f deploy/k8s/security/network-policies/monitoring.yaml
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: refus-par-defaut
+  namespace: monitoring
+spec:
+  podSelector: {}
+  policyTypes: ["Ingress", "Egress"]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: sortie-dns
+  namespace: monitoring
+spec:
+  podSelector: {}
+  policyTypes: ["Egress"]
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - port: 53
+          protocol: UDP
+        - port: 53
+          protocol: TCP
+---
+# Prometheus : sorties vers les cibles qui sont des pods
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: prometheus-sortie-cibles
+  namespace: monitoring
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: prometheus
+      app.kubernetes.io/component: server
+  policyTypes: ["Egress"]
+  egress:
+    - to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: kube-state-metrics
+      ports:
+        - port: 8080
+          protocol: TCP
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: foodrescue-app
+          podSelector:
+            matchLabels:
+              foodrescue/role: app
+      ports:
+        - { port: 8080, protocol: TCP }   # api-gateway
+        - { port: 8081, protocol: TCP }   # offer-service (entrée filtrée en L7 : /actuator/prometheus seulement)
+        - { port: 8082, protocol: TCP }   # reservation-service
+        - { port: 8083, protocol: TCP }   # auth-service
+        - { port: 8084, protocol: TCP }   # user-service
+        - { port: 8085, protocol: TCP }   # notification-service
+        - { port: 8086, protocol: TCP }   # payment-service
+        - { port: 8087, protocol: TCP }   # product-service
+        - { port: 8088, protocol: TCP }   # delivery-service
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: foodrescue-infra
+          podSelector:
+            matchLabels:
+              app: rabbitmq
+      ports:
+        - port: 15692
+          protocol: TCP
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: kube-state-metrics-entree-prometheus
+  namespace: monitoring
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: kube-state-metrics
+  policyTypes: ["Ingress"]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: prometheus
+              app.kubernetes.io/component: server
+      ports:
+        - port: 8080
+          protocol: TCP
+---
+# Grafana : interroge Prometheus et Loki, rien d'autre (pas d'Internet)
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: grafana-sortie-sources
+  namespace: monitoring
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: grafana
+  policyTypes: ["Egress"]
+  egress:
+    - to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: prometheus
+              app.kubernetes.io/component: server
+      ports:
+        - port: 9090
+          protocol: TCP
+    - to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: loki
+      ports:
+        - port: 3100
+          protocol: TCP
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: prometheus-entree-grafana
+  namespace: monitoring
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: prometheus
+      app.kubernetes.io/component: server
+  policyTypes: ["Ingress"]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: grafana
+      ports:
+        - port: 9090
+          protocol: TCP
+---
+# Loki : reçoit les logs d'Alloy (monitoring-collecte) et les requêtes de Grafana
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: loki-entree
+  namespace: monitoring
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: loki
+  policyTypes: ["Ingress"]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: monitoring-collecte
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: alloy
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: grafana
+      ports:
+        - port: 3100
+          protocol: TCP
+---
+# Loki (un seul pod) se joint lui-même par ses Services : anneau memberlist (7946), compacteur en gRPC (9095),
+# HTTP (3100). Flux internes au pod Loki uniquement.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: loki-interne
+  namespace: monitoring
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: loki
+  policyTypes: ["Ingress", "Egress"]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: loki
+      ports:
+        - { port: 3100, protocol: TCP }
+        - { port: 7946, protocol: TCP }
+        - { port: 9095, protocol: TCP }
+  egress:
+    - to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: loki
+      ports:
+        - { port: 3100, protocol: TCP }
+        - { port: 7946, protocol: TCP }
+        - { port: 9095, protocol: TCP }
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: refus-par-defaut
+  namespace: monitoring-collecte
+spec:
+  podSelector: {}
+  policyTypes: ["Ingress", "Egress"]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: sortie-dns
+  namespace: monitoring-collecte
+spec:
+  podSelector: {}
+  policyTypes: ["Egress"]
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - port: 53
+          protocol: UDP
+        - port: 53
+          protocol: TCP
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: alloy-sortie-loki
+  namespace: monitoring-collecte
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: alloy
+  policyTypes: ["Egress"]
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: monitoring
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: loki
+      ports:
+        - port: 3100
+          protocol: TCP

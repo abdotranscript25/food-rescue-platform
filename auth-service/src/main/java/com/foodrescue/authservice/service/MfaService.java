@@ -1,9 +1,9 @@
 package com.foodrescue.authservice.service;
 
-import dev.samstevens.totp.code.CodeVerifier;
+import dev.samstevens.totp.code.CodeGenerator;
 import dev.samstevens.totp.code.DefaultCodeGenerator;
-import dev.samstevens.totp.code.DefaultCodeVerifier;
 import dev.samstevens.totp.code.HashingAlgorithm;
+import dev.samstevens.totp.exceptions.CodeGenerationException;
 import dev.samstevens.totp.qr.QrData;
 import dev.samstevens.totp.qr.QrGenerator;
 import dev.samstevens.totp.qr.ZxingPngQrGenerator;
@@ -13,6 +13,10 @@ import dev.samstevens.totp.time.SystemTimeProvider;
 import dev.samstevens.totp.time.TimeProvider;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
+
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.util.OptionalLong;
 
 import static dev.samstevens.totp.util.Utils.getDataUriForImage;
 
@@ -31,15 +35,7 @@ public class MfaService {
     private final SecretGenerator secretGenerator = new DefaultSecretGenerator();
     private final QrGenerator qrGenerator = new ZxingPngQrGenerator();
     private final TimeProvider timeProvider = new SystemTimeProvider();
-    private final CodeVerifier codeVerifier;
-
-    public MfaService() {
-        // Configuration du vérificateur de codes TOTP
-        this.codeVerifier = new DefaultCodeVerifier(
-                new DefaultCodeGenerator(HashingAlgorithm.SHA1, 6),
-                timeProvider
-        );
-    }
+    private final CodeGenerator codeGenerator = new DefaultCodeGenerator(HashingAlgorithm.SHA1, 6);
 
     /**
      * Génère un nouveau secret TOTP pour un utilisateur.
@@ -92,15 +88,28 @@ public class MfaService {
     }
 
     /**
-     * Vérifie qu'un code à 6 chiffres correspond au secret de l'utilisateur.
+     * Cherche à quelle fenêtre de temps correspond un code (la fenêtre actuelle, la précédente ou la suivante,
+     * pour tolérer un léger décalage d'horloge). Ce numéro permet de refuser un code déjà utilisé.
      * @param secret Le secret TOTP de l'utilisateur
      * @param code Le code à 6 chiffres saisi par l'utilisateur
-     * @return true si le code est valide, false sinon
+     * @return le numéro de la fenêtre du code, ou vide si le code est invalide
      */
-    public boolean verifyCode(String secret, String code) {
+    public OptionalLong findCodeWindow(String secret, String code) {
         if (secret == null || code == null || code.isBlank()) {
-            return false;
+            return OptionalLong.empty();
         }
-        return codeVerifier.isValidCode(secret, code);
+        long currentWindow = timeProvider.getTime() / period;
+        try {
+            for (long window = currentWindow + 1; window >= currentWindow - 1; window--) {
+                byte[] expected = codeGenerator.generate(secret, window).getBytes(StandardCharsets.UTF_8);
+                // Comparaison à durée constante : le temps de réponse ne donne aucun indice sur le code
+                if (MessageDigest.isEqual(expected, code.getBytes(StandardCharsets.UTF_8))) {
+                    return OptionalLong.of(window);
+                }
+            }
+        } catch (CodeGenerationException e) {
+            return OptionalLong.empty();
+        }
+        return OptionalLong.empty();
     }
 }

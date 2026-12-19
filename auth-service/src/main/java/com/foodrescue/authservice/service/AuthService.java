@@ -18,6 +18,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.web.server.ResponseStatusException; // ⬅️ AJOUT
 
 import java.time.LocalDateTime;
+import java.util.OptionalLong;
 
 @Service
 @RequiredArgsConstructor
@@ -213,9 +214,11 @@ public class AuthService {
             throw new RuntimeException("Le MFA n'a pas été initialisé.");
         }
 
-        if (!mfaService.verifyCode(user.getMfaSecret(), request.getCode())) {
+        OptionalLong codeWindow = mfaService.findCodeWindow(user.getMfaSecret(), request.getCode());
+        if (codeWindow.isEmpty()) {
             throw new RuntimeException("Code MFA invalide.");
         }
+        claimCode(user, codeWindow.getAsLong()); // le code d'activation ne pourra pas servir à se connecter
 
         user.setMfaEnabled(true);
         userRepository.save(user);
@@ -243,17 +246,13 @@ public class AuthService {
             throw new RuntimeException("Le MFA n'est pas activé.");
         }
 
-        if (!mfaService.verifyCode(user.getMfaSecret(), request.getCode())) {
+        OptionalLong codeWindow = mfaService.findCodeWindow(user.getMfaSecret(), request.getCode());
+        if (codeWindow.isEmpty()) {
             loginAttemptService.recordFailure(mfaKey); // ⬅️ AJOUT
             throw new RuntimeException("Code MFA invalide.");
         }
 
-        long currentWindow = System.currentTimeMillis() / 30000;
-        if (user.getLastUsedOtpWindow() != null && user.getLastUsedOtpWindow() == currentWindow) {
-            throw new RuntimeException("Ce code MFA a déjà été utilisé.");
-        }
-        user.setLastUsedOtpWindow(currentWindow);
-        userRepository.save(user);
+        claimCode(user, codeWindow.getAsLong());
 
         loginAttemptService.reset(mfaKey); // ⬅️ AJOUT
 
@@ -268,6 +267,13 @@ public class AuthService {
                 .lastName(user.getLastName())
                 .mfaRequired(false)
                 .build();
+    }
+
+    // Chaque code MFA ne sert qu'une fois, même s'il reste valide jusqu'à 90 secondes (SCRUM-63)
+    private void claimCode(User user, long codeWindow) {
+        if (userRepository.claimOtpWindow(user.getId(), codeWindow) == 0) {
+            throw new RuntimeException("Ce code MFA a déjà été utilisé.");
+        }
     }
 
     public void updatePassword(String email, UpdatePasswordRequest request) {

@@ -20,9 +20,18 @@ import org.mockito.ArgumentMatchers;
 import org.mockito.Mockito;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.web.server.ResponseStatusException;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -44,6 +53,9 @@ class AuthServiceTest {
 
     @Autowired
     private LoginAttemptService loginAttemptService; // ⬅️ AJOUTÉ : limitation des tentatives
+
+    @Autowired
+    private JdbcTemplate jdbcTemplate;
 
     @MockitoBean
     private UserServiceClient userServiceClient;
@@ -346,7 +358,8 @@ class AuthServiceTest {
         assertNotNull(secret);
 
         // 3. Verify (code généré côté test, PAS en prod)
-        String codeForVerify = testMfaHelper.generateCurrentCode(secret, 30);
+        long window = testMfaHelper.currentWindow();
+        String codeForVerify = testMfaHelper.codeForWindow(secret, window - 1);
         authService.mfaVerify("dora@test.com", new MfaVerifyRequest(codeForVerify));
 
         User user = userRepository.findByEmail("dora@test.com").orElseThrow();
@@ -362,7 +375,7 @@ class AuthServiceTest {
         assertNotNull(loginResponse.getPartialToken(), "PartialToken présent");
 
         // 5. Validate → token final
-        String codeForValidate = testMfaHelper.generateCurrentCode(secret, 30);
+        String codeForValidate = testMfaHelper.codeForWindow(secret, window);
         AuthResponse finalResponse = authService.mfaValidate(
                 new MfaValidateRequest(loginResponse.getPartialToken(), codeForValidate));
 
@@ -377,27 +390,102 @@ class AuthServiceTest {
     void mfaSetup_shouldFailIfAlreadyEnabled() {
         authService.register(registerRequest("already@test.com", "pass123"));
         String secret = authService.mfaSetup("already@test.com").getSecret();
-        authService.mfaVerify("already@test.com", new MfaVerifyRequest(testMfaHelper.generateCurrentCode(secret, 30)));
+        authService.mfaVerify("already@test.com", new MfaVerifyRequest(testMfaHelper.codeForWindow(secret, testMfaHelper.currentWindow())));
 
         RuntimeException ex = assertThrows(RuntimeException.class, () -> authService.mfaSetup("already@test.com"));
 
         assertTrue(ex.getMessage().contains("déjà active"));
     }
 
+    // Compte avec MFA activée par le code de la fenêtre précédente ; renvoie le secret
+    private String enrollMfa(String email, long window) {
+        authService.register(registerRequest(email, "pass123"));
+        String secret = authService.mfaSetup(email).getSecret();
+        authService.mfaVerify(email, new MfaVerifyRequest(testMfaHelper.codeForWindow(secret, window - 1)));
+        return secret;
+    }
+
+    private String partialTokenFor(String email) {
+        return authService.login(LoginRequest.builder().email(email).password("pass123").build()).getPartialToken();
+    }
+
+    private void assertCodeAlreadyUsed(String partial, String code) {
+        RuntimeException ex = assertThrows(RuntimeException.class,
+                () -> authService.mfaValidate(new MfaValidateRequest(partial, code)));
+        assertTrue(ex.getMessage().contains("déjà été utilisé"), ex.getMessage());
+    }
+
     @Test
     @DisplayName("MFA Validate : un même code ne peut pas être rejoué dans la même fenêtre de 30 s")
     void mfaValidate_shouldRejectReplayedCode() {
-        authService.register(registerRequest("replay@test.com", "pass123"));
-        String secret = authService.mfaSetup("replay@test.com").getSecret();
-        authService.mfaVerify("replay@test.com", new MfaVerifyRequest(testMfaHelper.generateCurrentCode(secret, 30)));
-        String partial = authService.login(LoginRequest.builder().email("replay@test.com").password("pass123").build()).getPartialToken();
-        String code = testMfaHelper.generateCurrentCode(secret, 30);
+        long window = testMfaHelper.currentWindow();
+        String secret = enrollMfa("replay@test.com", window);
+        String partial = partialTokenFor("replay@test.com");
+        String code = testMfaHelper.codeForWindow(secret, window);
 
         assertNotNull(authService.mfaValidate(new MfaValidateRequest(partial, code)).getToken());
 
-        RuntimeException ex = assertThrows(RuntimeException.class,
-                () -> authService.mfaValidate(new MfaValidateRequest(partial, code)));
-        assertTrue(ex.getMessage().contains("déjà été utilisé"));
+        assertCodeAlreadyUsed(partial, code);
+    }
+
+    @Test
+    @DisplayName("MFA Validate : un code utilisé reste refusé dans la fenêtre suivante, où il est encore valide")
+    void mfaValidate_shouldRejectReplayInNextWindow() {
+        long window = testMfaHelper.currentWindow();
+        String secret = enrollMfa("replay2@test.com", window);
+        // Situation 30 secondes après une connexion réussie avec le code de la fenêtre précédente
+        jdbcTemplate.update("update users set last_used_otp_window = ? where email = ?", window - 1, "replay2@test.com");
+
+        assertCodeAlreadyUsed(partialTokenFor("replay2@test.com"), testMfaHelper.codeForWindow(secret, window - 1));
+    }
+
+    @Test
+    @DisplayName("MFA : le code d'activation ne sert pas à se connecter, ni un code plus ancien ; le suivant est accepté")
+    void mfaValidate_shouldRejectEnrollmentCode() {
+        long window = testMfaHelper.currentWindow();
+        authService.register(registerRequest("enroll@test.com", "pass123"));
+        String secret = authService.mfaSetup("enroll@test.com").getSecret();
+        String enrollmentCode = testMfaHelper.codeForWindow(secret, window);
+        authService.mfaVerify("enroll@test.com", new MfaVerifyRequest(enrollmentCode));
+        String partial = partialTokenFor("enroll@test.com");
+
+        assertCodeAlreadyUsed(partial, enrollmentCode);
+        assertCodeAlreadyUsed(partial, testMfaHelper.codeForWindow(secret, window - 1));
+        assertNotNull(authService.mfaValidate(
+                new MfaValidateRequest(partial, testMfaHelper.codeForWindow(secret, window + 1))).getToken());
+    }
+
+    @Test
+    @DisplayName("MFA Validate : le même code envoyé plusieurs fois en même temps n'ouvre qu'une session")
+    void mfaValidate_shouldAcceptOnlyOneOfSimultaneousRequests() throws Exception {
+        long window = testMfaHelper.currentWindow();
+        String secret = enrollMfa("race@test.com", window);
+        MfaValidateRequest request = new MfaValidateRequest(partialTokenFor("race@test.com"),
+                testMfaHelper.codeForWindow(secret, window));
+        int calls = 8;
+        CountDownLatch start = new CountDownLatch(1);
+        ExecutorService pool = Executors.newFixedThreadPool(calls);
+        try {
+            List<Future<Boolean>> results = new ArrayList<>();
+            for (int i = 0; i < calls; i++) {
+                results.add(pool.submit(() -> {
+                    start.await();
+                    try {
+                        return authService.mfaValidate(request).getToken() != null;
+                    } catch (RuntimeException e) {
+                        return false;
+                    }
+                }));
+            }
+            start.countDown();
+            int accepted = 0;
+            for (Future<Boolean> result : results) {
+                accepted += result.get(10, TimeUnit.SECONDS) ? 1 : 0;
+            }
+            assertEquals(1, accepted);
+        } finally {
+            pool.shutdownNow();
+        }
     }
 
     // ==========================================
@@ -406,10 +494,9 @@ class AuthServiceTest {
     @Test
     @DisplayName("MFA Validate : après 5 codes erronés, la validation est bloquée (429) même avec le bon code")
     void mfaValidate_shouldLockAfterRepeatedWrongCodes() {
-        authService.register(registerRequest("mfalock@test.com", "pass123"));
-        String secret = authService.mfaSetup("mfalock@test.com").getSecret();
-        authService.mfaVerify("mfalock@test.com", new MfaVerifyRequest(testMfaHelper.generateCurrentCode(secret, 30)));
-        String partial = authService.login(LoginRequest.builder().email("mfalock@test.com").password("pass123").build()).getPartialToken();
+        long window = testMfaHelper.currentWindow();
+        String secret = enrollMfa("mfalock@test.com", window);
+        String partial = partialTokenFor("mfalock@test.com");
 
         for (int i = 0; i < 5; i++) {
             RuntimeException ex = assertThrows(RuntimeException.class,
@@ -417,7 +504,7 @@ class AuthServiceTest {
             assertTrue(ex.getMessage().contains("Code MFA invalide"));
         }
 
-        String goodCode = testMfaHelper.generateCurrentCode(secret, 30);
+        String goodCode = testMfaHelper.codeForWindow(secret, window);
         ResponseStatusException locked = assertThrows(ResponseStatusException.class,
                 () -> authService.mfaValidate(new MfaValidateRequest(partial, goodCode)));
         assertEquals(429, locked.getStatusCode().value());

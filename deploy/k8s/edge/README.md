@@ -65,13 +65,14 @@ est conservée par `tailscaled` après un redémarrage de la VM.
 ```bash
 kubectl get ingressclass                                   # traefik-internal
 kubectl -n foodrescue-edge get pods -o wide                # waf sur k3s-3, traefik-internal Running
-bash deploy/k8s/edge/waf/test-waf.sh https://k3s-3.tail917879.ts.net   # depuis une machine du tailnet
+bash deploy/k8s/edge/waf/test-waf.sh https://k3s-3.tail917879.ts.net attaques   # depuis le tailnet ; échoue tant que le WAF ne bloque pas
 kubectl -n foodrescue-edge logs deploy/waf | grep -c '"messages"'      # requêtes détectées
 ```
 
 Le WAF démarre en **`DetectionOnly`** : il journalise sans bloquer, pour tester les vrais parcours (connexion, MFA,
 réservation, paiement, envoi d'images) sans faux positif bloquant. Passer `MODSEC_RULE_ENGINE` à `On` dans
-`waf/waf.yaml` avant d'ouvrir l'application aux utilisateurs, puis relancer `test-waf.sh` (attendu : 21/21).
+`waf/waf.yaml` avant d'ouvrir l'application aux utilisateurs, puis relancer `test-waf.sh` en mode `attaques` (attendu :
+10 OK). Déroulé complet : [tests-recette.md](../../../docs/ops/tests-recette.md).
 
 ## Essai sur un cluster jetable
 

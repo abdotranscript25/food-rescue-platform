@@ -44,6 +44,39 @@ TLS vers le kubelet en timeout). Sur un nœud installé avant ce correctif :
 tailscale status          # aucun pair en « direct 10.42.x.y »
 ```
 
+### Garde src_valid_mark : proxys L7 de Cilium (tous les nœuds)
+Le même script garde aussi `net.ipv4.conf.all.src_valid_mark` à 0. Tailscale le met à 1 à son démarrage
+(contournement prévu pour `rp_filter=1`). Avec cette valeur, le noyau vérifie l'adresse source d'un paquet en tenant
+compte de sa marque : les paquets que Cilium marque `0x200` pour ses proxys L7 passent par la table de routage 2004
+(`local default`), l'adresse du pod paraît locale et le noyau les jette (raison `IP_LOCAL_SOURCE`).
+
+Symptômes (constatés le 18/12/2026, Cilium 1.20.5) : toute règle Cilium avec proxy reste sans réponse, sans trace
+dans Hubble ni dans iptables.
+- DNS : `connection timed out` dans les pods des namespaces dont la règle DNS a `rules.dns` (donc aussi `toFQDNs`) ;
+  Hubble montre `to-proxy FORWARDED`, puis plus rien.
+- HTTP (règles L7, Envoy) : délai dépassé au lieu de `200` / `403` ; le compteur de la règle `TPROXY` augmente.
+
+Fichiers installés par `install-garde-tailscale.sh` :
+| Fichier du dépôt | Installé dans | Rôle |
+|---|---|---|
+| `infra/tailscale/tailscaled-sans-src-valid-mark.conf` | `/etc/systemd/system/tailscaled.service.d/` | `TS_DEBUG_DISABLE_SRC_VALID_MARK=true` : tailscaled n'écrit plus le réglage |
+| `infra/tailscale/90-foodrescue-src-valid-mark.conf` | `/etc/sysctl.d/` | valeur 0 à chaque démarrage de la VM |
+
+Tailscale n'est pas redémarré par le script (il n'écrit ce réglage qu'à son démarrage) : la connexion du nœud au
+cluster n'est pas coupée. Ce contournement de Tailscale ne sert qu'avec `rp_filter=1` (strict) ; sur nos nœuds
+`rp_filter` vaut 0 ou 2, le script le signale sinon.
+
+Vérification (sur k3s-1, pour chaque nœud `<noeud>`) :
+```bash
+sysctl net.ipv4.conf.all.src_valid_mark                    # sur le nœud : 0
+kubectl -n foodrescue-app run dns-test --rm -i --restart=Never --image=busybox:1.37 --overrides='{"spec":{"nodeSelector":{"kubernetes.io/hostname":"<noeud>"},"securityContext":{"runAsNonRoot":true,"runAsUser":65534,"seccompProfile":{"type":"RuntimeDefault"}},"containers":[{"name":"t","image":"busybox:1.37","command":["nslookup","kubernetes.default.svc.cluster.local"],"securityContext":{"allowPrivilegeEscalation":false,"capabilities":{"drop":["ALL"]}}}]}}'
+# attendu : « Address: 10.43.0.1 » (le DNS de foodrescue-app passe par le proxy DNS de Cilium)
+```
+Diagnostic si le problème revient : `sysctl net.ipv4.conf.all.src_valid_mark` (1 = Tailscale l'a réactivé, par
+exemple après une mise à jour qui ne connaît pas la variable), puis le traçage des paquets jetés pendant un test :
+`echo 1 > /sys/kernel/tracing/events/skb/kfree_skb/enable` et recherche de `reason: IP_LOCAL_SOURCE` dans
+`/sys/kernel/tracing/trace` (désactiver ensuite avec `echo 0`).
+
 ## 2. Ajout d'un agent (k3s-2, k3s-3)
 
 Guide pas à pas pour les membres qui préparent un agent (VM, Tailscale, jonction, dépannage) :

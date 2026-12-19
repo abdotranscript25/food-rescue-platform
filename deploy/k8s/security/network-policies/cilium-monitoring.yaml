@@ -1,0 +1,70 @@
+# CiliumNetworkPolicy : sorties du monitoring vers ce qui n'est pas un pod (SCRUM-75)
+#
+# Une NetworkPolicy standard ne sait pas désigner l'API Kubernetes ni les nœuds : on utilise les « entités » Cilium.
+#   kube-apiserver   : découverte des cibles (Prometheus, kube-state-metrics) et des pods du nœud (Alloy)
+#   host, remote-node : kubelet (10250, métriques et cAdvisor) et Hubble (9965), qui écoutent sur les nœuds
+# Aucune sortie vers Internet (pas de « world »).
+#
+# Application (administrateur du cluster, AVANT monitoring.yaml qui pose le refus par défaut) :
+#   kubectl apply -f deploy/k8s/security/network-policies/cilium-monitoring.yaml
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: prometheus-sortie-noeuds-et-api
+  namespace: monitoring
+spec:
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/name: prometheus
+      app.kubernetes.io/component: server
+  egress:
+    - toEntities:
+        - kube-apiserver
+      toPorts:
+        - ports:
+            - port: "6443"
+              protocol: TCP
+    - toEntities:
+        - host
+        - remote-node
+      toPorts:
+        - ports:
+            - port: "10250"
+              protocol: TCP
+            - port: "9965"
+              protocol: TCP
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: kube-state-metrics-sortie-api
+  namespace: monitoring
+spec:
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/name: kube-state-metrics
+  egress:
+    - toEntities:
+        - kube-apiserver
+      toPorts:
+        - ports:
+            - port: "6443"
+              protocol: TCP
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: alloy-sortie-api
+  namespace: monitoring-collecte
+spec:
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/name: alloy
+  egress:
+    - toEntities:
+        - kube-apiserver
+      toPorts:
+        - ports:
+            - port: "6443"
+              protocol: TCP

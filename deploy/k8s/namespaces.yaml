@@ -1,10 +1,14 @@
 # Namespaces du cluster Food Rescue (SCRUM-35)
 #   foodrescue-infra : PostgreSQL, RabbitMQ
 #   foodrescue-app   : microservices et frontend
-#   monitoring       : Prometheus, Grafana, Loki
+#   monitoring       : Prometheus, Grafana, Loki (SCRUM-75)
+#   monitoring-collecte : agent de collecte des logs, Grafana Alloy (SCRUM-75)
 # Pod Security « restricted » sur foodrescue-app : aucun pod privilégié, hostPath, hostNetwork ou exécuté en root.
 # Empêche un compte limité à ce namespace (rôle admin, SCRUM-72) de monter le disque d'un nœud pour y lire le
 # kubeconfig administrateur. Les 11 Deployments de deploy/k8s/apps respectent déjà ce niveau.
+# monitoring est aussi en « restricted ». Seul l'agent de logs a besoin de lire /var/log/pods sur chaque nœud
+# (hostPath), ce que « restricted » et « baseline » interdisent : il est isolé dans monitoring-collecte, en
+# « privileged », où personne d'autre que l'administrateur du cluster n'a de droits (aucun RoleBinding OPS ni Argo CD).
 apiVersion: v1
 kind: Namespace
 metadata:
@@ -31,3 +35,20 @@ metadata:
   labels:
     app.kubernetes.io/part-of: foodrescue
     foodrescue/tier: monitoring
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/warn: restricted
+    pod-security.kubernetes.io/audit: restricted
+---
+# Agent de logs uniquement (DaemonSet Alloy) : montage en lecture seule de /var/log des nœuds.
+# « privileged » est le seul niveau qui autorise hostPath ; le pod lui-même reste limité (lecture seule, aucune
+# capacité, pas de hostNetwork ni hostPID, pas d'élévation de privilèges) : voir deploy/k8s/monitoring/alloy-values.yaml.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: monitoring-collecte
+  labels:
+    app.kubernetes.io/part-of: foodrescue
+    foodrescue/tier: monitoring
+    pod-security.kubernetes.io/enforce: privileged
+    pod-security.kubernetes.io/warn: restricted
+    pod-security.kubernetes.io/audit: restricted

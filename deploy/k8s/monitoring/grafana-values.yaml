@@ -1,0 +1,182 @@
+# Valeurs Helm de Grafana (SCRUM-75 / SCRUM-38)
+# Chart : grafana-community/grafana 15.5.0 (Grafana 13.4.0, image distroless). Le chart a quitté le dépôt
+# grafana/helm-charts pour https://grafana-community.github.io/helm-charts
+#   empreinte du paquet : sha256:400cd67cfb4057f53104c7618d3a9f213f6ee978d9d7c71120eb564d23281de1
+# Installation : docs/ops/monitoring.md
+#
+# - Mot de passe administrateur : Secret « grafana-admin » créé à la main hors Git (docs/ops/monitoring.md),
+#   jamais dans ce fichier.
+# - Sources de données (Prometheus, Loki) et tableau de bord déclarés ici : rien à configurer à la main, et
+#   tout est recréé à l'identique si le pod redémarre (pas de disque persistant).
+# - Aucun droit Kubernetes (rbac.create=false, pas de jeton monté) : pas de sidecar qui lirait les ConfigMaps et
+#   Secrets du cluster.
+# - Accès uniquement par kubectl port-forward (Service ClusterIP). Aucun appel sortant vers Internet (mises à jour,
+#   statistiques, plugins).
+
+rbac:
+  create: false
+serviceAccount:
+  create: true
+  automountServiceAccountToken: false
+automountServiceAccountToken: false
+
+image:
+  registry: docker.io
+  repository: grafana/grafana
+  tag: 13.4.0-distroless
+  sha: c8375d4bd9cdcf5c1fb69c501ed108a775df732778a7e1926f8570ab2b64b88c
+
+testFramework:
+  enabled: false
+initChownData:
+  enabled: false
+persistence:
+  enabled: false
+
+# Pod Security « restricted » : seccomp aussi au niveau du pod
+securityContext:
+  runAsNonRoot: true
+  runAsUser: 472
+  runAsGroup: 472
+  fsGroup: 472
+  seccompProfile:
+    type: RuntimeDefault
+
+nodeSelector:
+  foodrescue/role: infra
+resources:
+  requests: { cpu: 50m, memory: 128Mi }
+  limits: { memory: 512Mi }
+
+service:
+  type: ClusterIP
+
+admin:
+  existingSecret: grafana-admin
+  userKey: admin-user
+  passwordKey: admin-password
+
+grafana.ini:
+  analytics:
+    reporting_enabled: false
+    check_for_updates: false
+    check_for_plugin_updates: false
+  news:
+    news_feed_enabled: false
+  users:
+    allow_sign_up: false
+  auth.anonymous:
+    enabled: false
+  security:
+    cookie_samesite: strict
+    disable_gravatar: true
+
+datasources:
+  datasources.yaml:
+    apiVersion: 1
+    datasources:
+      - name: Prometheus
+        uid: prometheus
+        type: prometheus
+        url: http://prometheus-server.monitoring.svc
+        access: proxy
+        isDefault: true
+        editable: false
+      - name: Loki
+        uid: loki
+        type: loki
+        url: http://loki.monitoring.svc:3100
+        access: proxy
+        editable: false
+
+dashboardProviders:
+  dashboardproviders.yaml:
+    apiVersion: 1
+    providers:
+      - name: foodrescue
+        orgId: 1
+        folder: Food Rescue
+        type: file
+        disableDeletion: true
+        editable: false
+        options:
+          path: /var/lib/grafana/dashboards/foodrescue
+
+# Tableau de bord « Food Rescue - vue d'ensemble » : état des services, erreurs, redémarrages, flux bloqués,
+# ressources, RabbitMQ et logs d'erreur.
+dashboards:
+  foodrescue:
+    vue-ensemble:
+      json: |
+        {
+          "uid": "foodrescue-vue-ensemble",
+          "title": "Food Rescue - vue d'ensemble",
+          "tags": ["foodrescue", "SCRUM-75"],
+          "timezone": "browser",
+          "schemaVersion": 39,
+          "refresh": "30s",
+          "time": { "from": "now-3h", "to": "now" },
+          "panels": [
+            {
+              "id": 1, "type": "stat", "title": "Services joignables (Actuator)",
+              "gridPos": { "x": 0, "y": 0, "w": 12, "h": 5 },
+              "datasource": { "type": "prometheus", "uid": "prometheus" },
+              "targets": [ { "refId": "A", "expr": "up{job=\"foodrescue-actuator\"}", "legendFormat": "{{service}}" } ],
+              "options": { "colorMode": "background", "graphMode": "none", "reduceOptions": { "calcs": ["lastNotNull"] } },
+              "fieldConfig": { "defaults": {
+                "mappings": [ { "type": "value", "options": { "0": { "text": "HORS SERVICE" }, "1": { "text": "OK" } } } ],
+                "thresholds": { "mode": "absolute", "steps": [ { "color": "red", "value": null }, { "color": "green", "value": 1 } ] } } }
+            },
+            {
+              "id": 2, "type": "timeseries", "title": "Redémarrages de conteneurs (sur 1 h)",
+              "gridPos": { "x": 12, "y": 0, "w": 12, "h": 5 },
+              "datasource": { "type": "prometheus", "uid": "prometheus" },
+              "targets": [ { "refId": "A", "expr": "sum by (namespace, pod) (increase(kube_pod_container_status_restarts_total{namespace=~\"foodrescue-.*\"}[1h])) > 0", "legendFormat": "{{namespace}}/{{pod}}" } ]
+            },
+            {
+              "id": 3, "type": "timeseries", "title": "Erreurs HTTP 5xx par service (req/s)",
+              "gridPos": { "x": 0, "y": 5, "w": 12, "h": 8 },
+              "datasource": { "type": "prometheus", "uid": "prometheus" },
+              "targets": [ { "refId": "A", "expr": "sum by (service) (rate(http_server_requests_seconds_count{job=\"foodrescue-actuator\", status=~\"5..\"}[5m]))", "legendFormat": "{{service}}" } ]
+            },
+            {
+              "id": 4, "type": "timeseries", "title": "Flux réseau bloqués (Hubble, paquets/s par raison)",
+              "gridPos": { "x": 12, "y": 5, "w": 12, "h": 8 },
+              "datasource": { "type": "prometheus", "uid": "prometheus" },
+              "targets": [ { "refId": "A", "expr": "sum by (reason, protocol) (rate(hubble_drop_total[5m]))", "legendFormat": "{{reason}} {{protocol}}" } ]
+            },
+            {
+              "id": 5, "type": "timeseries", "title": "CPU par pod (cœurs)",
+              "gridPos": { "x": 0, "y": 13, "w": 12, "h": 8 },
+              "datasource": { "type": "prometheus", "uid": "prometheus" },
+              "targets": [ { "refId": "A", "expr": "sum by (namespace, pod) (rate(container_cpu_usage_seconds_total{namespace=~\"foodrescue-.*\", container!=\"\"}[5m]))", "legendFormat": "{{namespace}}/{{pod}}" } ]
+            },
+            {
+              "id": 6, "type": "timeseries", "title": "Mémoire par pod",
+              "gridPos": { "x": 12, "y": 13, "w": 12, "h": 8 },
+              "datasource": { "type": "prometheus", "uid": "prometheus" },
+              "fieldConfig": { "defaults": { "unit": "bytes" } },
+              "targets": [ { "refId": "A", "expr": "sum by (namespace, pod) (container_memory_working_set_bytes{namespace=~\"foodrescue-.*\", container!=\"\"})", "legendFormat": "{{namespace}}/{{pod}}" } ]
+            },
+            {
+              "id": 7, "type": "timeseries", "title": "RabbitMQ : messages en attente",
+              "gridPos": { "x": 0, "y": 21, "w": 12, "h": 7 },
+              "datasource": { "type": "prometheus", "uid": "prometheus" },
+              "targets": [ { "refId": "A", "expr": "sum(rabbitmq_queue_messages_ready)", "legendFormat": "prêts" },
+                           { "refId": "B", "expr": "sum(rabbitmq_queue_messages_unacked)", "legendFormat": "non acquittés" } ]
+            },
+            {
+              "id": 8, "type": "timeseries", "title": "Lignes d'erreur dans les logs (par application, sur 5 min)",
+              "gridPos": { "x": 12, "y": 21, "w": 12, "h": 7 },
+              "datasource": { "type": "loki", "uid": "loki" },
+              "targets": [ { "refId": "A", "expr": "sum by (namespace, app) (count_over_time({namespace=~\"foodrescue-.*\"} |~ \"(?i)\\\\b(error|exception)\\\\b\" [5m]))", "legendFormat": "{{namespace}}/{{app}}" } ]
+            },
+            {
+              "id": 9, "type": "logs", "title": "Derniers logs d'erreur (secrets masqués par Alloy)",
+              "gridPos": { "x": 0, "y": 28, "w": 24, "h": 12 },
+              "datasource": { "type": "loki", "uid": "loki" },
+              "options": { "showTime": true, "wrapLogMessage": true, "sortOrder": "Descending" },
+              "targets": [ { "refId": "A", "expr": "{namespace=~\"foodrescue-.*\"} |~ \"(?i)\\\\b(error|exception)\\\\b\"" } ]
+            }
+          ]
+        }

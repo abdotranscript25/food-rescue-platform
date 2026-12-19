@@ -1,0 +1,80 @@
+# Droits en lecture de Prometheus et de l'agent de logs Alloy (SCRUM-75)
+#
+# Les charts Helm créent par défaut des droits plus larges que nécessaire (Alloy : lecture de tous les Secrets et
+# ConfigMaps du cluster ; Prometheus : ConfigMaps et Ingress). Ils sont installés avec rbac.create=false et ces
+# rôles, relus, les remplacent.
+#
+# Ce qui n'est JAMAIS accordé (vérifié par les tests de refus de docs/ops/monitoring.md) :
+#   - secrets : aucun des deux comptes ne lit de Secret ;
+#   - nodes/proxy : GET sur nodes/proxy atteint toute l'API du kubelet, y compris exec dans les pods ;
+#   - pods/exec, pods/log, écriture de quoi que ce soit.
+# Le kubelet est interrogé directement sur le port 10250 (chemins /metrics et /metrics/cadvisor), ce qui ne
+# demande que nodes/metrics.
+#
+# Application (administrateur du cluster, AVANT les helm install) :
+#   kubectl apply -f deploy/k8s/monitoring/rbac.yaml
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: foodrescue-prometheus-lecture
+  labels:
+    app.kubernetes.io/part-of: foodrescue
+rules:
+  # Découverte des cibles (pods, services, nœuds)
+  - apiGroups: [""]
+    resources: ["nodes", "pods", "services", "endpoints"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["discovery.k8s.io"]
+    resources: ["endpointslices"]
+    verbs: ["get", "list", "watch"]
+  # Métriques du kubelet et de cAdvisor (CPU, mémoire des conteneurs), sans nodes/proxy
+  - apiGroups: [""]
+    resources: ["nodes/metrics"]
+    verbs: ["get"]
+  # Métriques de l'API Kubernetes
+  - nonResourceURLs: ["/metrics"]
+    verbs: ["get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: foodrescue-prometheus-lecture
+  labels:
+    app.kubernetes.io/part-of: foodrescue
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: foodrescue-prometheus-lecture
+subjects:
+  - kind: ServiceAccount
+    name: prometheus-server            # serviceAccounts.server.name dans prometheus-values.yaml
+    namespace: monitoring
+---
+# Alloy lit les fichiers de logs sur le disque du nœud : l'API ne lui sert qu'à trouver les pods de son nœud et
+# leurs étiquettes. Pas de pods/log (les logs ne passent pas par l'API), pas de Secrets ni de ConfigMaps.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: foodrescue-alloy-lecture
+  labels:
+    app.kubernetes.io/part-of: foodrescue
+rules:
+  - apiGroups: [""]
+    resources: ["pods", "namespaces", "nodes"]
+    verbs: ["get", "list", "watch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: foodrescue-alloy-lecture
+  labels:
+    app.kubernetes.io/part-of: foodrescue
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: foodrescue-alloy-lecture
+subjects:
+  - kind: ServiceAccount
+    name: alloy                        # serviceAccount.name dans alloy-values.yaml
+    namespace: monitoring-collecte

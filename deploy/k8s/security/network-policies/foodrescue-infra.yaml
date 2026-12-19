@@ -135,3 +135,28 @@ spec:
       ports:
         - port: 5672
           protocol: TCP
+---
+# Entrée des métriques de RabbitMQ (plugin rabbitmq_prometheus, port 15692) : Prometheus uniquement (SCRUM-75).
+# Ce port ne sert que des métriques, ni messages ni administration.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: entree-rabbitmq-metriques
+  namespace: foodrescue-infra
+spec:
+  podSelector:
+    matchLabels:
+      app: rabbitmq
+  policyTypes: ["Ingress"]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: monitoring
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: prometheus
+              app.kubernetes.io/component: server
+      ports:
+        - port: 15692
+          protocol: TCP

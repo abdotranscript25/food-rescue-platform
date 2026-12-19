@@ -9,12 +9,15 @@ import org.springframework.mock.web.server.MockServerWebExchange;
 import reactor.core.publisher.Mono;
 
 import java.net.InetSocketAddress;
+import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 
 import static org.junit.jupiter.api.Assertions.*;
 
 class AuthRateLimitFilterTest {
+
+    private static final List<String> PROXIES = List.of("10.0.0.0/8", " fd00:42::/56 ", "");
 
     private final AtomicLong now = new AtomicLong(1_000_000L);
     private final AtomicInteger forwardedCount = new AtomicInteger();
@@ -37,7 +40,7 @@ class AuthRateLimitFilterTest {
     @Test
     @DisplayName("Les requêtes sous la limite passent")
     void shouldAllowUnderLimit() {
-        AuthRateLimitFilter filter = new AuthRateLimitFilter(3, false, now::get);
+        AuthRateLimitFilter filter = new AuthRateLimitFilter(3, List.of(), now::get);
 
         for (int i = 0; i < 3; i++) {
             MockServerWebExchange exchange = post("/api/auth/login", "1.2.3.4");
@@ -50,7 +53,7 @@ class AuthRateLimitFilterTest {
     @Test
     @DisplayName("Au-delà de la limite : 429 avec message JSON et en-tête Retry-After, sans appeler le service")
     void shouldBlockOverLimit() {
-        AuthRateLimitFilter filter = new AuthRateLimitFilter(2, false, now::get);
+        AuthRateLimitFilter filter = new AuthRateLimitFilter(2, List.of(), now::get);
         filter.filter(post("/api/auth/login", "1.2.3.4"), chain).block();
         filter.filter(post("/api/auth/login", "1.2.3.4"), chain).block();
 
@@ -66,7 +69,7 @@ class AuthRateLimitFilterTest {
     @Test
     @DisplayName("La limite est par adresse IP : une autre adresse n'est pas affectée")
     void shouldLimitPerIp() {
-        AuthRateLimitFilter filter = new AuthRateLimitFilter(1, false, now::get);
+        AuthRateLimitFilter filter = new AuthRateLimitFilter(1, List.of(), now::get);
         filter.filter(post("/api/auth/login", "1.2.3.4"), chain).block();
         filter.filter(post("/api/auth/login", "1.2.3.4"), chain).block(); // bloquée
 
@@ -80,7 +83,7 @@ class AuthRateLimitFilterTest {
     @Test
     @DisplayName("La fenêtre se renouvelle après une minute")
     void shouldResetAfterWindow() {
-        AuthRateLimitFilter filter = new AuthRateLimitFilter(1, false, now::get);
+        AuthRateLimitFilter filter = new AuthRateLimitFilter(1, List.of(), now::get);
         filter.filter(post("/api/auth/login", "1.2.3.4"), chain).block();
         MockServerWebExchange blocked = post("/api/auth/login", "1.2.3.4");
         filter.filter(blocked, chain).block();
@@ -96,7 +99,7 @@ class AuthRateLimitFilterTest {
     @Test
     @DisplayName("Seules les routes sensibles en POST sont limitées (login, register, mfa/validate)")
     void shouldOnlyLimitSensitiveRoutes() {
-        AuthRateLimitFilter filter = new AuthRateLimitFilter(1, false, now::get);
+        AuthRateLimitFilter filter = new AuthRateLimitFilter(1, List.of(), now::get);
 
         for (String path : new String[]{"/api/auth/register", "/api/auth/mfa/validate"}) {
             filter.filter(post(path, "9.9.9.9"), chain).block();
@@ -117,9 +120,9 @@ class AuthRateLimitFilterTest {
     }
 
     @Test
-    @DisplayName("Derrière un proxy de confiance, la première adresse de X-Forwarded-For est utilisée")
+    @DisplayName("Derrière des proxys de confiance, la dernière adresse qui n'est pas un proxy est utilisée (IPv4 et IPv6)")
     void shouldUseForwardedForWhenTrusted() {
-        AuthRateLimitFilter filter = new AuthRateLimitFilter(1, true, now::get);
+        AuthRateLimitFilter filter = new AuthRateLimitFilter(1, PROXIES, now::get);
         filter.filter(postForwarded("/api/auth/login", "203.0.113.7, 10.0.0.1"), chain).block();
 
         MockServerWebExchange sameClient = postForwarded("/api/auth/login", "203.0.113.7, 10.0.0.9");
@@ -129,12 +132,23 @@ class AuthRateLimitFilterTest {
 
         assertEquals(HttpStatus.TOO_MANY_REQUESTS, sameClient.getResponse().getStatusCode());
         assertNull(otherClient.getResponse().getStatusCode());
+
+        filter.filter(postForwarded("/api/auth/login", "fd7a:115c:a1e0::1, fd00:42::9"), chain).block();
+        MockServerWebExchange sameIpv6 = postForwarded("/api/auth/login", "203.0.113.50, fd7a:115c:a1e0::1, 10.0.0.1");
+        filter.filter(sameIpv6, chain).block();
+        assertEquals(HttpStatus.TOO_MANY_REQUESTS, sameIpv6.getResponse().getStatusCode());
+    }
+
+    @Test
+    @DisplayName("Un réseau de confiance mal écrit empêche le démarrage")
+    void shouldRejectInvalidTrustedProxy() {
+        assertThrows(IllegalArgumentException.class, () -> new AuthRateLimitFilter(1, List.of("10.42.0.0")));
     }
 
     @Test
     @DisplayName("X-Forwarded-For est ignoré quand le proxy n'est pas de confiance (anti-contournement)")
     void shouldIgnoreForwardedForWhenNotTrusted() {
-        AuthRateLimitFilter filter = new AuthRateLimitFilter(1, false, now::get);
+        AuthRateLimitFilter filter = new AuthRateLimitFilter(1, List.of(), now::get);
         filter.filter(postForwarded("/api/auth/login", "203.0.113.7"), chain).block();
 
         MockServerWebExchange spoofed = postForwarded("/api/auth/login", "203.0.113.99"); // même adresse réelle, en-tête différent
@@ -146,7 +160,7 @@ class AuthRateLimitFilterTest {
     @Test
     @DisplayName("Adresse inconnue ou X-Forwarded-For invalide : traité sans erreur")
     void shouldHandleUnknownOrInvalidAddress() {
-        AuthRateLimitFilter trusting = new AuthRateLimitFilter(5, true, now::get);
+        AuthRateLimitFilter trusting = new AuthRateLimitFilter(5, PROXIES, now::get);
 
         MockServerWebExchange noAddress = MockServerWebExchange.from(MockServerHttpRequest.post("/api/auth/login").build());
         trusting.filter(noAddress, chain).block();
@@ -163,13 +177,13 @@ class AuthRateLimitFilterTest {
     @Test
     @DisplayName("La table de suivi est nettoyée quand elle devient très grande")
     void shouldCleanUpWhenTableIsLarge() {
-        AuthRateLimitFilter filter = new AuthRateLimitFilter(100, true, now::get);
+        AuthRateLimitFilter filter = new AuthRateLimitFilter(100, PROXIES, now::get);
         for (int i = 0; i < 10_005; i++) {
-            filter.filter(postForwarded("/api/auth/login", "client-" + i), chain).block();
+            filter.filter(postForwarded("/api/auth/login", "198.18." + (i / 256) + "." + (i % 256)), chain).block();
         }
         now.addAndGet(120_000L);
 
-        MockServerWebExchange exchange = postForwarded("/api/auth/login", "client-nouveau");
+        MockServerWebExchange exchange = postForwarded("/api/auth/login", "203.0.113.1");
         filter.filter(exchange, chain).block();
 
         assertNull(exchange.getResponse().getStatusCode());
@@ -178,6 +192,6 @@ class AuthRateLimitFilterTest {
     @Test
     @DisplayName("Ordre d'exécution : après l'identifiant de requête")
     void shouldRunAfterRequestId() {
-        assertEquals(-150, new AuthRateLimitFilter(1, false).getOrder());
+        assertEquals(-150, new AuthRateLimitFilter(1, List.of()).getOrder());
     }
 }

@@ -18,4 +18,6 @@ labels:
   -
     pairs:
       app.kubernetes.io/part-of: foodrescue
+      # Utilisée par les Network Policies pour reconnaître les pods applicatifs (à ne pas confondre avec le nodeSelector)
+      foodrescue/role: app
     includeTemplates: true

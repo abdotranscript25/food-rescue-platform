@@ -11,7 +11,7 @@ et `cilium-monitoring.yaml` (règles réseau), `deploy/k8s/namespaces.yaml` (nam
 | Composant | Namespace | Nœud | Rôle |
 |---|---|---|---|
 | Prometheus (+ kube-state-metrics) | `monitoring` | k3s-1 (`foodrescue/role=infra`) | métriques : Actuator des services (sauf eureka-server, sans Actuator), RabbitMQ, kubelet / cAdvisor, Hubble, état des objets Kubernetes |
-| Loki (un seul pod, disque local) | `monitoring` | k3s-1 | stockage des logs, rétention 7 jours |
+| Loki (un seul pod, disque local) | `monitoring` | k3s-1 | stockage des logs, rétention 72 h |
 | Alloy (DaemonSet) | `monitoring-collecte` | chaque nœud | lit `/var/log/pods` du nœud, masque les secrets, envoie à Loki |
 | Grafana | `monitoring` | k3s-1 | tableaux de bord, sources Prometheus et Loki déclarées dans les valeurs Helm |
 
@@ -37,7 +37,7 @@ cAdvisor (intégré au kubelet).
 | L'agent de logs monte le disque des nœuds | Isolé dans `monitoring-collecte` (« privileged », seul niveau qui autorise `hostPath`) ; montage de `/var/log` en lecture seule, système de fichiers en lecture seule, aucune capacité Linux, pas d'élévation, ni `hostNetwork` ni `hostPID`. Aucun compte OPS ni Argo CD n'a de droit dans ce namespace. Le reste du monitoring est en « restricted » |
 | Lecture des Secrets du cluster | Droits des charts remplacés par `deploy/k8s/monitoring/rbac.yaml` : Alloy ne lit que pods, namespaces et nœuds (le chart donnait tous les Secrets et ConfigMaps) ; kube-state-metrics sans les collecteurs `secrets` et `configmaps` ; Grafana sans aucun droit ni jeton |
 | `nodes/proxy` = exec dans les pods par le kubelet | Jamais accordé : le kubelet est interrogé en direct sur 10250 (`nodes/metrics` seulement) |
-| Secrets dans les logs | Masqués par Alloy **avant** l'envoi : JWT, `Bearer`, cookie `jwt`, `password` / `secret` / `token`, `PASSWORD '...'` (SQL), clés Stripe. PostgreSQL ne journalise pas les requêtes (`log_statement` par défaut) |
+| Secrets dans les logs | Masqués par Alloy **avant** l'envoi : JWT, `Bearer`, cookie `jwt`, `password` / `secret` / `token`, `PASSWORD '...'` (SQL), clés Stripe, adresses e-mail. PostgreSQL ne journalise pas les requêtes (`log_statement` par défaut) |
 | Exposition réseau | Services ClusterIP uniquement (politique d'admission étendue à `monitoring` et `monitoring-collecte`), accès par port-forward ; refus par défaut dans les deux namespaces ; aucune sortie vers Internet |
 | Prometheus joint les ports des services | Risque accepté au niveau L4 (routes métier protégées par JWT) ; pour offer-service, règle L7 limitée à `GET /actuator/prometheus` |
 | Images modifiées en amont | Images figées par empreinte, versions de chart figées, empreinte des paquets de chart notée dans chaque fichier de valeurs |
@@ -186,9 +186,9 @@ Tableau de bord « Food Rescue - vue d'ensemble », panneau « Flux réseau bloq
 masquées.
 ```bash
 kubectl -n foodrescue-infra run test-masquage --rm -i --restart=Never --image=busybox:1.37 -- \
-  sh -c 'echo "Authorization: Bearer abcdefgh12345678 password=FauxSecret jwt=eyJhbGciOiJub25lIn0.eyJzdWIiOiJ0ZXN0In0.faux"; sleep 30'
+  sh -c 'echo "Authorization: Bearer abcdefgh12345678 password=FauxSecret jwt=eyJhbGciOiJub25lIn0.eyJzdWIiOiJ0ZXN0In0.faux client@example.com"; sleep 30'
 ```
-Dans Loki : `{pod="test-masquage"}` doit afficher `Bearer *** password=*** jwt=***`. Contrôle global sur 24 h
+Dans Loki : `{pod="test-masquage"}` doit afficher `Bearer *** password=*** jwt=*** ***@***`. Contrôle global sur 24 h
 (aucun résultat attendu) : `{namespace=~"foodrescue-.*"} |~ "eyJ[A-Za-z0-9_-]{10,}\\.|sk_(test|live)_|whsec_"`.
 
 **Pas de lignes en double** : Alloy crée une cible par port de conteneur (RabbitMQ en a deux). Comparer le nombre de

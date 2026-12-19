@@ -171,6 +171,11 @@ alloy:
           expression = `((?:sk|pk|rk)_(?:test|live)_[A-Za-z0-9]{8,}|whsec_[A-Za-z0-9]{8,})`
           replace    = "***"
         }
+        // Adresses e-mail (donnée personnelle ; ex. notification-service en mode dégradé)
+        stage.replace {
+          expression = `([A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,})`
+          replace    = "***@***"
+        }
 
         forward_to = [loki.write.loki.receiver]
       }

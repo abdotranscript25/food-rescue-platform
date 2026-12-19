@@ -19,7 +19,7 @@ public class SecurityConfig {
     @Bean
     public SecurityWebFilterChain securityWebFilterChain(ServerHttpSecurity http, CorsConfigurationSource corsConfigurationSource) {
         return http
-                // Désactiver CSRF (API stateless)
+                // Pas de jeton CSRF de Spring : la provenance des requêtes est vérifiée par CsrfOriginFilter
                 .csrf(ServerHttpSecurity.CsrfSpec::disable)
 
                 // Désactiver l'authentification Basic/Form

@@ -115,10 +115,7 @@ unset U P U64 P64
 - **Mail** : valeurs fictives (`test@example.com`). Les pods démarrent, mais aucun e-mail n'est envoyé.
   Pour la démo, utiliser un compte Gmail dédié à l'équipe (validation en deux étapes + mot de passe
   d'application), jamais le compte personnel d'un membre.
-- **`STRIPE_WEBHOOK_SECRET`** : le `whsec_` de `stripe listen` ne vaut que pour le poste local. Sur le cluster,
-  il faudra un endpoint créé dans le dashboard Stripe (mode test) vers l'URL HTTPS publique
-  `…/api/payments/webhook`, une fois le WAF en place (SCRUM-58). Son `whsec_` est stable : le remplacer alors dans
-  `payment-service-runtime`.
+- **`STRIPE_WEBHOOK_SECRET`** : fourni par `stripe listen`, lancé sur k3s-3. Procédure : [stripe-webhook.md](stripe-webhook.md).
 
 ### 3.3 Vérification
 

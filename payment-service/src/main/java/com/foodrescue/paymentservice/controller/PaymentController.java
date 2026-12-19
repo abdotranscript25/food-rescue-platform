@@ -5,7 +5,10 @@ import com.foodrescue.paymentservice.dto.PaymentRequest;
 import com.foodrescue.paymentservice.model.Payment;
 import com.foodrescue.paymentservice.security.JwtUtils;
 import com.foodrescue.paymentservice.service.PaymentService;
+import com.stripe.exception.EventDataObjectDeserializationException;
 import com.stripe.model.Event;
+import com.stripe.model.EventDataObjectDeserializer;
+import com.stripe.model.StripeObject;
 import com.stripe.model.checkout.Session;
 import com.stripe.net.Webhook;
 import lombok.RequiredArgsConstructor;
@@ -75,18 +78,24 @@ public class PaymentController {
 
         try {
             if ("checkout.session.completed".equals(event.getType())) {
-                Session session = (Session) event.getDataObjectDeserializer().getObject().get();
-                paymentService.confirmPayment(session.getId());
+                paymentService.confirmPayment(sessionId(event));
             } else if ("checkout.session.expired".equals(event.getType())) {
                 // ⬇️ AJOUT : session de paiement abandonnée → la réservation est annulée et le stock remis en vente
-                Session session = (Session) event.getDataObjectDeserializer().getObject().get();
-                paymentService.handleExpiredSession(session.getId());
+                paymentService.handleExpiredSession(sessionId(event));
             }
             return ResponseEntity.ok("Webhook reçu");
         } catch (Exception e) {
             // ⬇️ MODIFIÉ : erreur de traitement → 500 pour que Stripe réessaie plus tard (le traitement est idempotent)
             return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body("Erreur Webhook: " + e.getMessage());
         }
+    }
+
+    // La version d'API du message vient du compte Stripe. Si elle diffère de celle de la bibliothèque Java, getObject() est
+    // vide : on lit alors le message quand même (sa signature est déjà vérifiée), car seul l'identifiant de session nous sert.
+    private static String sessionId(Event event) throws EventDataObjectDeserializationException {
+        EventDataObjectDeserializer data = event.getDataObjectDeserializer();
+        StripeObject object = data.getObject().isPresent() ? data.getObject().get() : data.deserializeUnsafe();
+        return ((Session) object).getId();
     }
 
     @GetMapping("/reservation/{reservationId}")

@@ -27,8 +27,9 @@ spring:
             - Path=/api/auth/**
 
         # 1. Bloquer l'accès externe à la gestion interne du stock
+        # no://op : aucune destination. Avec l'adresse de la Gateway, la requête refusée lui revenait en boucle (SCRUM-63)
         - id: offer-service-stock-block
-          uri: http://localhost:8080
+          uri: no://op
           predicates:
             - Path=/api/offers/*/decrement, /api/offers/*/increment
           filters:

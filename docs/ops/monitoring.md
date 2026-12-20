@@ -213,7 +213,7 @@ se lisent dans Grafana > **Alerting > Alert rules** et dans le panneau « Alerte
 | Erreurs HTTP 5xx | plus de 0,1 erreur 5xx/s (6/min) pour un service | 5 min | avertissement |
 | PostgreSQL refuse des connexions | « remaining connection slots » dans les logs (incident SCRUM-62) | immédiat | critique |
 | Messages RabbitMQ non traités | plus de 100 messages prêts | 10 min | avertissement |
-| Sauvegarde PostgreSQL en échec | un Job de `foodrescue-infra` en échec (SCRUM-74) | immédiat | critique |
+| Aucune sauvegarde PostgreSQL réussie depuis 26 h | dernière réussite du CronJob `postgres-backup` (SCRUM-74) il y a plus de 26 h : sauvegarde ratée ou non lancée | immédiat | critique |
 
 Choix et limites :
 - **Pas de notification** (mail, Slack, webhook) : Grafana n'a aucune sortie vers Internet et le compte mail du
@@ -265,7 +265,7 @@ Procédure de diagnostic par alerte (lecture seule d'abord ; toute correction pa
 | Erreurs HTTP 5xx | panneau « Erreurs HTTP 5xx » puis Loki `{namespace="foodrescue-app", app="<service>"} \|~ "(?i)exception"` | service appelé indisponible (Eureka, Feign), base refusée, Stripe injoignable |
 | PostgreSQL refuse des connexions | `docs/ops/postgres-rabbitmq.md`, section « Connexions saturées après la perte d'un nœud applicatif » | `pg_terminate_backend` ciblé sur les IP d'anciens pods |
 | Messages RabbitMQ non traités | panneau « RabbitMQ : messages en attente » ; `kubectl -n foodrescue-app get pods` (notification-service) | consommateur arrêté ou en erreur : logs de notification-service |
-| Sauvegarde PostgreSQL en échec | `kubectl -n foodrescue-infra get jobs`, logs du Job | `docs/ops/sauvegarde-restauration.md` |
+| Aucune sauvegarde PostgreSQL réussie depuis 26 h | `kubectl -n foodrescue-infra get cronjob postgres-backup` (LAST SCHEDULE), `get jobs`, logs du dernier Job | cluster éteint à 02:00, Job en échec : `docs/ops/sauvegarde-restauration.md` |
 
 ## 7. Désinstallation
 ```bash

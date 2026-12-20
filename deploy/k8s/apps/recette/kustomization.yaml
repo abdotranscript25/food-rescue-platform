@@ -46,7 +46,7 @@ images:
     digest: sha256:fe1ca22e26e856d547490929f38662378b44f17c5d323d6199f119e8a6b29dd2
   - name: registry.invalid/notification-service
     newName: docker.io/abdo202/notification-service
-    digest: sha256:d0485733b536f2ee40a8888331aa22022f2f06107b0529386f5313eca15276d2
+    digest: sha256:40e3452c3b66851e5e5c2e25998d9d98bc1f8173eb64c382a9c72484928eb33d
   - name: registry.invalid/product-service
     newName: docker.io/abdo202/product-service
     digest: sha256:970b4f56eb17e20d9eaeddf5f152864b1068268cd914f718221e165546e5cae8

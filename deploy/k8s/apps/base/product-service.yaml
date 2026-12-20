@@ -12,6 +12,9 @@ data:
   APP_SECURITY_STRICT_SECRETS: "true"
   SPRING_DATASOURCE_URL: "jdbc:postgresql://postgres.foodrescue-infra.svc.cluster.local:5432/foodrescue_products"
   SPRING_DATASOURCE_USERNAME: svc_products
+  # 5 connexions par service au lieu de 10 (défaut Hikari) : 7 services x 5 = 35 sur les 100 de PostgreSQL,
+  # de la marge pour une mise à jour progressive ou des connexions d'anciens pods pas encore fermées (SCRUM-62)
+  SPRING_DATASOURCE_HIKARI_MAXIMUMPOOLSIZE: "5"
   APP_UPLOAD_DIR: /app/uploads
   SPRING_CLOUD_COMPATIBILITY_VERIFIER_ENABLED: "false"
 ---

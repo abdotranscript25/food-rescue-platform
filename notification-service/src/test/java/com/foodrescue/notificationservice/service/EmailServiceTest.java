@@ -6,6 +6,9 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
+import org.springframework.mail.MailSendException;
 import org.springframework.mail.SimpleMailMessage;
 import org.springframework.mail.javamail.JavaMailSender;
 
@@ -14,7 +17,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
 
 // ⬇️ MODIFIÉ : Plus de @SpringBootTest, on utilise Mockito pur
-@ExtendWith(MockitoExtension.class)
+@ExtendWith({MockitoExtension.class, OutputCaptureExtension.class})
 class EmailServiceTest {
 
     @Mock
@@ -68,5 +71,36 @@ class EmailServiceTest {
         emailService.sendEmail("test@test.com", "Subject", "");
 
         verify(mailSender, times(1)).send(any(SimpleMailMessage.class));
+    }
+
+    // ==========================================
+    // Tests 4 et 5 : aucune donnée personnelle dans les journaux (SCRUM-63)
+    // ==========================================
+    @Test
+    void sendEmail_shouldNotLogPersonalDataOnSuccess(CapturedOutput journaux) {
+        emailService.sendEmail("alice@test.com", "Sujet privé", "Contenu privé");
+
+        assertTrue(journaux.getAll().contains("E-mail envoyé avec succès"));
+        assertNoPersonalData(journaux);
+    }
+
+    @Test
+    void sendEmail_shouldNotLogPersonalDataOnFailure(CapturedOutput journaux) {
+        // Les serveurs SMTP recopient souvent l'adresse refusée dans leur message d'erreur
+        doThrow(new MailSendException("Échec", new IllegalStateException("550 <alice@test.com> refusé")))
+                .when(mailSender).send(any(SimpleMailMessage.class));
+
+        emailService.sendEmail("alice@test.com", "Sujet privé", "Contenu privé");
+
+        // Le type de l'erreur reste visible pour le dépannage
+        assertTrue(journaux.getAll().contains("MailSendException"));
+        assertTrue(journaux.getAll().contains("IllegalStateException"));
+        assertNoPersonalData(journaux);
+    }
+
+    private static void assertNoPersonalData(CapturedOutput journaux) {
+        assertFalse(journaux.getAll().contains("alice@test.com"));
+        assertFalse(journaux.getAll().contains("Sujet privé"));
+        assertFalse(journaux.getAll().contains("Contenu privé"));
     }
 }

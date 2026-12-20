@@ -13,7 +13,7 @@ et `cilium-monitoring.yaml` (règles réseau), `deploy/k8s/namespaces.yaml` (nam
 | Prometheus (+ kube-state-metrics) | `monitoring` | k3s-1 (`foodrescue/role=infra`) | métriques : Actuator des services (sauf eureka-server, sans Actuator), RabbitMQ, kubelet / cAdvisor, Hubble, état des objets Kubernetes |
 | Loki (un seul pod, disque local) | `monitoring` | k3s-1 | stockage des logs, rétention 72 h |
 | Alloy (DaemonSet) | `monitoring-collecte` | chaque nœud | lit `/var/log/pods` du nœud, masque les secrets, envoie à Loki |
-| Grafana | `monitoring` | k3s-1 | tableaux de bord, sources Prometheus et Loki déclarées dans les valeurs Helm |
+| Grafana | `monitoring` | k3s-1 | tableaux de bord, alertes (section 5 bis), sources Prometheus et Loki déclarées dans les valeurs Helm |
 
 Versions figées (chart Helm et image par empreinte) :
 
@@ -199,6 +199,51 @@ kubectl -n foodrescue-infra logs rabbitmq-0 -c rabbitmq --since=10m | wc -l
 et, dans Grafana (Explore, requête « instant ») : `sum(count_over_time({pod="rabbitmq-0"}[10m]))`. Les deux nombres
 doivent être proches ; le double indique des doublons.
 
+## 5 bis. Alertes (SCRUM-38)
+
+Règles déclarées dans `deploy/k8s/monitoring/grafana-values.yaml` (bloc `alerting`), dossier « Food Rescue ». Elles
+se lisent dans Grafana > **Alerting > Alert rules** et dans le panneau « Alertes en cours » du tableau de bord.
+
+| Alerte | Condition | Délai | Gravité |
+|---|---|---|---|
+| Service sans pod prêt | un Deployment de `foodrescue-*` a 0 pod prêt (kube-state-metrics) | 5 min | critique |
+| PostgreSQL ou RabbitMQ indisponible | StatefulSet de `foodrescue-infra` sans pod prêt | 2 min | critique |
+| Redémarrages répétés | plus de 2 redémarrages d'un conteneur en 15 min | immédiat | avertissement |
+| Mémoire d'un nœud saturée | condition `MemoryPressure` du kubelet | 2 min | critique |
+| Erreurs HTTP 5xx | plus de 0,1 erreur 5xx/s (6/min) pour un service | 5 min | avertissement |
+| PostgreSQL refuse des connexions | « remaining connection slots » dans les logs (incident SCRUM-62) | immédiat | critique |
+| Messages RabbitMQ non traités | plus de 100 messages prêts | 10 min | avertissement |
+| Aucune sauvegarde PostgreSQL réussie depuis 26 h | dernière réussite du CronJob `postgres-backup` (SCRUM-74) il y a plus de 26 h : sauvegarde ratée ou non lancée | immédiat | critique |
+
+Choix et limites :
+- **Pas de notification** (mail, Slack, webhook) : Grafana n'a aucune sortie vers Internet et le compte mail du
+  cluster est fictif. L'alerte est visible dans Grafana uniquement ; un canal pourra être ajouté plus tard avec une
+  règle réseau de sortie dédiée et l'adresse du canal dans un Secret.
+- L'état « Service sans pod prêt » vient de kube-state-metrics : il reste juste quand un pod disparaît (nœud arrêté),
+  alors que `up{}` n'a plus de série et ne déclencherait rien.
+- Pas d'alerte « nœud NotReady » (k3s-2 est arrêté durablement, elle resterait active) ; pas d'exportateur PostgreSQL,
+  d'où la détection de la saturation par les logs.
+- Les textes d'alerte ne contiennent ni valeur ni ligne de log : aucune donnée personnelle dans une alerte.
+- Grafana n'a pas de disque : l'historique des états d'alerte est perdu au redémarrage du pod (les règles, elles,
+  sont recréées depuis les valeurs Helm).
+
+Mise en place (administrateur du cluster, sur k3s-1) : même commande `helm upgrade --install grafana` qu'en section 3.4,
+précédée de la validation `helm template ... | kubectl apply --dry-run=server`. Vérifier ensuite :
+```bash
+kubectl -n monitoring rollout status deploy/grafana
+kubectl -n monitoring logs deploy/grafana | grep -i -E "provision.*alert|alerting.*error" | tail -5
+```
+Grafana > Alerting > Alert rules : 8 règles dans le dossier « Food Rescue », toutes « Normal ».
+
+**Test d'une alerte, sans toucher aux applications** : écrire dans un log la phrase de l'incident SCRUM-62.
+```bash
+kubectl -n foodrescue-infra run test-alerte --rm -i --restart=Never --image=busybox:1.37 -- \
+  sh -c 'echo "TEST SCRUM-38 FATAL: remaining connection slots are reserved (faux message)"; sleep 90'
+```
+Attendu : en 1 à 2 minutes, l'alerte « PostgreSQL refuse des connexions » passe **Firing** (Alerting > Alert rules et
+panneau « Alertes en cours »). Elle revient à **Normal** environ 5 minutes plus tard, quand la ligne sort de la fenêtre
+de 5 minutes. Capture des deux états à joindre au ticket.
+
 ## 6. Dépannage
 
 | Symptôme | Vérification | Cause probable |
@@ -208,6 +253,19 @@ doivent être proches ; le double indique des doublons.
 | Aucun log dans Loki | `kubectl -n monitoring-collecte logs ds/alloy` | Loki injoignable (règle `alloy-sortie-loki`) ou pod Alloy refusé par Pod Security |
 | Pod Prometheus ou Loki en `Pending` | `kubectl -n monitoring describe pod ...` | nœud `foodrescue/role=infra` absent ou disque local-path plein |
 | Grafana : « Datasource not found » | `kubectl -n monitoring logs deploy/grafana` | Service Prometheus ou Loki absent ; règle `grafana-sortie-sources` |
+
+Procédure de diagnostic par alerte (lecture seule d'abord ; toute correction passe par Git) :
+
+| Alerte | Première vérification | Ensuite |
+|---|---|---|
+| Service sans pod prêt | `kubectl -n foodrescue-app get pods -o wide` puis `describe pod` (événements) | `Pending` : nœud `foodrescue/role=app` absent ou ressources insuffisantes (`kubectl get nodes`) ; `CrashLoopBackOff` : logs du pod (`--previous`) ; sonde de démarrage en échec : contention CPU après le retour d'un nœud, attendre |
+| PostgreSQL ou RabbitMQ indisponible | `kubectl -n foodrescue-infra get pods -o wide`, `describe pod` | disque local-path de k3s-1 plein, k3s-1 arrêté ; logs `kubectl -n foodrescue-infra logs sts/postgres` |
+| Redémarrages répétés | `kubectl -n <ns> logs <pod> --previous` | `OOMKilled` (`describe pod`, raison du dernier arrêt) : limite mémoire ; erreur de connexion à la base : voir alerte PostgreSQL |
+| Mémoire d'un nœud saturée | `kubectl describe node <nœud>` (Conditions, Allocated resources) ; panneau « Mémoire par pod » | 11 JVM + WAF sur k3s-3 : répartir quand k3s-2 revient (`rollout restart`) |
+| Erreurs HTTP 5xx | panneau « Erreurs HTTP 5xx » puis Loki `{namespace="foodrescue-app", app="<service>"} \|~ "(?i)exception"` | service appelé indisponible (Eureka, Feign), base refusée, Stripe injoignable |
+| PostgreSQL refuse des connexions | `docs/ops/postgres-rabbitmq.md`, section « Connexions saturées après la perte d'un nœud applicatif » | `pg_terminate_backend` ciblé sur les IP d'anciens pods |
+| Messages RabbitMQ non traités | panneau « RabbitMQ : messages en attente » ; `kubectl -n foodrescue-app get pods` (notification-service) | consommateur arrêté ou en erreur : logs de notification-service |
+| Aucune sauvegarde PostgreSQL réussie depuis 26 h | `kubectl -n foodrescue-infra get cronjob postgres-backup` (LAST SCHEDULE), `get jobs`, logs du dernier Job | cluster éteint à 02:00, Job en échec : `docs/ops/sauvegarde-restauration.md` |
 
 ## 7. Désinstallation
 ```bash

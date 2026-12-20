@@ -89,6 +89,204 @@ datasources:
         access: proxy
         editable: false
 
+# Alertes (SCRUM-38), gérées par Grafana (pas d'Alertmanager, voir prometheus-values.yaml).
+# - Aucun point de contact : Grafana n'a aucune sortie vers Internet ni serveur de mail (choix de sécurité). Une
+#   alerte se lit dans Grafana > Alerting > Alert rules (état Firing) et dans le panneau « Alertes en cours ».
+# - Le chart passe ce bloc dans « tpl » : aucune accolade double ici. Les textes n'incluent ni valeur ni contenu de
+#   log (pas de donnée personnelle dans une alerte) ; le service concerné se lit dans les labels de l'instance.
+# - Pas d'alerte « nœud NotReady » : k3s-2 est arrêté durablement, elle serait toujours active.
+# - Pas d'exportateur PostgreSQL : la saturation des connexions (incident SCRUM-62) est détectée dans les logs.
+# - Diagnostic de chaque alerte : docs/ops/monitoring.md, section 6.
+alerting:
+  rules.yaml:
+    apiVersion: 1
+    groups:
+      - orgId: 1
+        name: disponibilite
+        folder: Food Rescue
+        interval: 1m
+        rules:
+          - uid: fr-service-indisponible
+            title: Service sans pod prêt
+            condition: C
+            for: 5m
+            noDataState: OK
+            execErrState: Error
+            labels: { severite: critique }
+            annotations:
+              summary: Un Deployment de l'application n'a plus aucun pod prêt depuis 5 minutes.
+              description: "Label deployment = service touché. Voir docs/ops/monitoring.md, section 6."
+            data:
+              - refId: A
+                relativeTimeRange: { from: 300, to: 0 }
+                datasourceUid: prometheus
+                model: { refId: A, instant: true, range: false, expr: 'kube_deployment_status_replicas_available{namespace=~"foodrescue-.*"}' }
+              - refId: B
+                datasourceUid: __expr__
+                model: { refId: B, type: reduce, expression: A, reducer: last }
+              - refId: C
+                datasourceUid: __expr__
+                model: { refId: C, type: threshold, expression: B, conditions: [ { evaluator: { type: lt, params: [1] } } ] }
+
+          - uid: fr-infra-indisponible
+            title: PostgreSQL ou RabbitMQ indisponible
+            condition: C
+            for: 2m
+            noDataState: OK
+            execErrState: Error
+            labels: { severite: critique }
+            annotations:
+              summary: Un StatefulSet de foodrescue-infra n'a plus de pod prêt depuis 2 minutes.
+              description: "Label statefulset = postgres ou rabbitmq. Voir docs/ops/monitoring.md, section 6."
+            data:
+              - refId: A
+                relativeTimeRange: { from: 300, to: 0 }
+                datasourceUid: prometheus
+                model: { refId: A, instant: true, range: false, expr: 'kube_statefulset_status_replicas_ready{namespace="foodrescue-infra"}' }
+              - refId: B
+                datasourceUid: __expr__
+                model: { refId: B, type: reduce, expression: A, reducer: last }
+              - refId: C
+                datasourceUid: __expr__
+                model: { refId: C, type: threshold, expression: B, conditions: [ { evaluator: { type: lt, params: [1] } } ] }
+
+          - uid: fr-redemarrages
+            title: Redémarrages répétés
+            condition: C
+            for: 0s
+            noDataState: OK
+            execErrState: Error
+            labels: { severite: avertissement }
+            annotations:
+              summary: Un conteneur a redémarré plus de 2 fois en 15 minutes (CrashLoopBackOff probable).
+              description: "Label pod = pod touché. Voir docs/ops/monitoring.md, section 6."
+            data:
+              - refId: A
+                relativeTimeRange: { from: 900, to: 0 }
+                datasourceUid: prometheus
+                model: { refId: A, instant: true, range: false, expr: 'sum by (namespace, pod) (increase(kube_pod_container_status_restarts_total{namespace=~"foodrescue-.*"}[15m]))' }
+              - refId: B
+                datasourceUid: __expr__
+                model: { refId: B, type: reduce, expression: A, reducer: last }
+              - refId: C
+                datasourceUid: __expr__
+                model: { refId: C, type: threshold, expression: B, conditions: [ { evaluator: { type: gt, params: [2] } } ] }
+
+          - uid: fr-memoire-noeud
+            title: Mémoire d'un nœud saturée
+            condition: C
+            for: 2m
+            noDataState: OK
+            execErrState: Error
+            labels: { severite: critique }
+            annotations:
+              summary: Le kubelet signale MemoryPressure sur un nœud (risque d'expulsion de pods).
+              description: "Label node = nœud touché (k3s-3 porte les 11 JVM et le WAF). Voir docs/ops/monitoring.md, section 6."
+            data:
+              - refId: A
+                relativeTimeRange: { from: 300, to: 0 }
+                datasourceUid: prometheus
+                model: { refId: A, instant: true, range: false, expr: 'kube_node_status_condition{condition="MemoryPressure", status="true"}' }
+              - refId: B
+                datasourceUid: __expr__
+                model: { refId: B, type: reduce, expression: A, reducer: last }
+              - refId: C
+                datasourceUid: __expr__
+                model: { refId: C, type: threshold, expression: B, conditions: [ { evaluator: { type: gt, params: [0] } } ] }
+
+      - orgId: 1
+        name: erreurs
+        folder: Food Rescue
+        interval: 1m
+        rules:
+          - uid: fr-erreurs-5xx
+            title: Erreurs HTTP 5xx
+            condition: C
+            for: 5m
+            noDataState: OK
+            execErrState: Error
+            labels: { severite: avertissement }
+            annotations:
+              summary: Un service renvoie plus de 6 erreurs 5xx par minute depuis 5 minutes.
+              description: "Label service = service touché. Voir docs/ops/monitoring.md, section 6."
+            data:
+              - refId: A
+                relativeTimeRange: { from: 300, to: 0 }
+                datasourceUid: prometheus
+                model: { refId: A, instant: true, range: false, expr: 'sum by (service) (rate(http_server_requests_seconds_count{job="foodrescue-actuator", status=~"5.."}[5m]))' }
+              - refId: B
+                datasourceUid: __expr__
+                model: { refId: B, type: reduce, expression: A, reducer: last }
+              - refId: C
+                datasourceUid: __expr__
+                model: { refId: C, type: threshold, expression: B, conditions: [ { evaluator: { type: gt, params: [0.1] } } ] }
+
+          - uid: fr-postgres-connexions
+            title: PostgreSQL refuse des connexions (plus de place)
+            condition: C
+            for: 0s
+            noDataState: OK
+            execErrState: Error
+            labels: { severite: critique }
+            annotations:
+              summary: Le message « remaining connection slots » apparaît dans les logs (incident du 20/12, SCRUM-62).
+              description: "Connexions saturées. Diagnostic : docs/ops/postgres-rabbitmq.md, section Connexions saturées."
+            data:
+              - refId: A
+                relativeTimeRange: { from: 300, to: 0 }
+                datasourceUid: loki
+                model: { refId: A, queryType: instant, expr: 'sum(count_over_time({namespace=~"foodrescue-.*"} |= "remaining connection slots" [5m]))' }
+              - refId: B
+                datasourceUid: __expr__
+                model: { refId: B, type: reduce, expression: A, reducer: last }
+              - refId: C
+                datasourceUid: __expr__
+                model: { refId: C, type: threshold, expression: B, conditions: [ { evaluator: { type: gt, params: [0] } } ] }
+
+          - uid: fr-rabbitmq-attente
+            title: Messages RabbitMQ non traités
+            condition: C
+            for: 10m
+            noDataState: OK
+            execErrState: Error
+            labels: { severite: avertissement }
+            annotations:
+              summary: Plus de 100 messages attendent depuis 10 minutes (consommateur arrêté, par exemple notification-service).
+              description: "Voir docs/ops/monitoring.md, section 6."
+            data:
+              - refId: A
+                relativeTimeRange: { from: 300, to: 0 }
+                datasourceUid: prometheus
+                model: { refId: A, instant: true, range: false, expr: 'sum(rabbitmq_queue_messages_ready)' }
+              - refId: B
+                datasourceUid: __expr__
+                model: { refId: B, type: reduce, expression: A, reducer: last }
+              - refId: C
+                datasourceUid: __expr__
+                model: { refId: C, type: threshold, expression: B, conditions: [ { evaluator: { type: gt, params: [100] } } ] }
+
+          - uid: fr-sauvegarde-absente
+            title: Aucune sauvegarde PostgreSQL réussie depuis 26 h
+            condition: C
+            for: 0s
+            noDataState: OK
+            execErrState: Error
+            labels: { severite: critique }
+            annotations:
+              summary: La dernière sauvegarde réussie (CronJob postgres-backup, 02:00, SCRUM-74) date de plus de 26 h.
+              description: "Sauvegarde ratée ou non lancée (cluster éteint à 02:00). Revient à Normal à la prochaine réussite. Voir docs/ops/sauvegarde-restauration.md."
+            data:
+              - refId: A
+                relativeTimeRange: { from: 300, to: 0 }
+                datasourceUid: prometheus
+                model: { refId: A, instant: true, range: false, expr: 'time() - kube_cronjob_status_last_successful_time{namespace="foodrescue-infra", cronjob="postgres-backup"}' }
+              - refId: B
+                datasourceUid: __expr__
+                model: { refId: B, type: reduce, expression: A, reducer: last }
+              - refId: C
+                datasourceUid: __expr__
+                model: { refId: C, type: threshold, expression: B, conditions: [ { evaluator: { type: gt, params: [93600] } } ] }
+
 dashboardProviders:
   dashboardproviders.yaml:
     apiVersion: 1
@@ -118,13 +316,15 @@ dashboards:
           "time": { "from": "now-3h", "to": "now" },
           "panels": [
             {
-              "id": 1, "type": "stat", "title": "Services joignables (Actuator)",
+              "id": 1, "type": "stat", "title": "Services disponibles (pods prêts, maintenant)",
+              "description": "Une case par Deployment de foodrescue-app, valeur actuelle (kube-state-metrics). Reste juste quand un pod disparaît (nœud arrêté), contrairement à up{} qui gardait une case rouge par ancien pod pendant 3 h.",
               "gridPos": { "x": 0, "y": 0, "w": 12, "h": 5 },
               "datasource": { "type": "prometheus", "uid": "prometheus" },
-              "targets": [ { "refId": "A", "expr": "up{job=\"foodrescue-actuator\"}", "legendFormat": "{{service}}" } ],
+              "targets": [ { "refId": "A", "expr": "kube_deployment_status_replicas_available{namespace=\"foodrescue-app\"}", "instant": true, "range": false, "legendFormat": "{{deployment}}" } ],
               "options": { "colorMode": "background", "graphMode": "none", "reduceOptions": { "calcs": ["lastNotNull"] } },
               "fieldConfig": { "defaults": {
-                "mappings": [ { "type": "value", "options": { "0": { "text": "HORS SERVICE" }, "1": { "text": "OK" } } } ],
+                "mappings": [ { "type": "value", "options": { "0": { "text": "HORS SERVICE" } } },
+                              { "type": "range", "options": { "from": 1, "to": 1000, "result": { "text": "OK" } } } ],
                 "thresholds": { "mode": "absolute", "steps": [ { "color": "red", "value": null }, { "color": "green", "value": 1 } ] } } }
             },
             {
@@ -177,6 +377,13 @@ dashboards:
               "datasource": { "type": "loki", "uid": "loki" },
               "options": { "showTime": true, "wrapLogMessage": true, "sortOrder": "Descending" },
               "targets": [ { "refId": "A", "expr": "{namespace=~\"foodrescue-.*\"} |~ \"(?i)\\\\b(error|exception)\\\\b\"" } ]
+            },
+            {
+              "id": 10, "type": "alertlist", "title": "Alertes en cours (SCRUM-38)",
+              "gridPos": { "x": 0, "y": 40, "w": 24, "h": 8 },
+              "options": { "viewMode": "list", "groupMode": "default", "showInstances": true, "maxItems": 20,
+                           "sortOrder": 1, "dashboardAlerts": false, "alertName": "", "alertInstanceLabelFilter": "",
+                           "stateFilter": { "firing": true, "pending": true, "noData": true, "normal": false, "error": true } }
             }
           ]
         }

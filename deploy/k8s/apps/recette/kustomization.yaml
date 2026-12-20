@@ -58,7 +58,7 @@ images:
     digest: sha256:8efff8a2c31625f0d6654489c906f180965bc6262b7881308cbd97bde3e173f3
   - name: registry.invalid/frontend
     newName: docker.io/abdo202/food-rescue-frontend
-    digest: sha256:23aeb511fce195005f80315310900820f6c0d3f90c5169c0c0581f56d8ba1e10
+    digest: sha256:ada6ed9d0d393deaf4be5554589034559422fe5821040945fcc8e2def51ce4e8
 patches:
   - target:
       kind: ConfigMap

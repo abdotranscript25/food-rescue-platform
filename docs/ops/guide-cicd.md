@@ -91,6 +91,16 @@ done
 Toujours un digest (`@sha256:…`), jamais `latest` : c'est la garantie de déployer exactement l'image testée.
 Prendre les 11 images du **même** commit : certains services doivent évoluer ensemble.
 
+**Exception : un seul service modifié.** Si le code d'un seul service a changé depuis les images en recette, ne changer
+que son digest : les 10 autres images auraient le même code et leur promotion redémarrerait tout le site. Le vérifier
+avant, en notant dans la PR le résultat de :
+
+```bash
+git diff --stat <SHA des images en recette> <SHA du nouveau build> -- . ':!deploy' ':!docs' ':!*.md'
+```
+
+Seuls les fichiers de ce service (et leurs tests) doivent apparaître. Exemple : PR #116 (notification-service).
+
 ### 5.3 PR de promotion et synchronisation
 
 La génération du fichier de recette, sa vérification et la synchronisation sont décrites dans

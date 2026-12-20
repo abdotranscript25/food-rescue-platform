@@ -58,6 +58,12 @@ spec:
       automountServiceAccountToken: false
       nodeSelector:
         foodrescue/role: app
+      # Le nom api.stripe.com est demandé tel quel d'abord. Avec la valeur par défaut (5), le pod essayait avant
+      # api.stripe.com.localdomain, un nom que la règle réseau de Stripe n'autorise pas (SCRUM-36).
+      dnsConfig:
+        options:
+          - name: ndots
+            value: "2"
       securityContext:
         runAsNonRoot: true
         runAsUser: 10001

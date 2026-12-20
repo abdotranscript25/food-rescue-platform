@@ -25,7 +25,9 @@ Règles à respecter en modifiant ces fichiers :
   annulerait la protection des routes de stock ;
 - aucune sortie vers `0.0.0.0/0` ou `world` : les sorties Internet se font par nom de domaine (`toFQDNs`) ;
 - le DNS ne va que vers kube-dns. `rules.dns` (proxy DNS de Cilium) est obligatoire dans `foodrescue-app`, car la règle
-  `toFQDNs` de Stripe en dépend ; `foodrescue-edge` n'a pas de `toFQDNs` et s'en passe.
+  `toFQDNs` de Stripe en dépend ; `foodrescue-edge` n'a pas de `toFQDNs` et s'en passe ;
+- `toFQDNs` compare le nom exact demandé par le pod. Un pod qui sort vers Internet doit donc avoir `ndots: "2"` dans
+  `dnsConfig` (voir `payment-service.yaml`), sinon il demande d'abord `api.stripe.com.localdomain`, qui est refusé.
 
 Prérequis des règles avec proxy (`rules.dns`, `toFQDNs`, règles HTTP L7) : `net.ipv4.conf.all.src_valid_mark` doit
 valoir 0 sur chaque nœud. Tailscale le met à 1, et les proxys de Cilium ne reçoivent alors plus rien (DNS en

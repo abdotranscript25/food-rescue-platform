@@ -12,6 +12,9 @@ data:
   APP_SECURITY_STRICT_SECRETS: "true"
   SPRING_DATASOURCE_URL: "jdbc:postgresql://postgres.foodrescue-infra.svc.cluster.local:5432/foodrescue_payments"
   SPRING_DATASOURCE_USERNAME: svc_payments
+  # 5 connexions par service au lieu de 10 (défaut Hikari) : 7 services x 5 = 35 sur les 100 de PostgreSQL,
+  # de la marge pour une mise à jour progressive ou des connexions d'anciens pods pas encore fermées (SCRUM-62)
+  SPRING_DATASOURCE_HIKARI_MAXIMUMPOOLSIZE: "5"
   SPRING_RABBITMQ_HOST: rabbitmq.foodrescue-infra.svc.cluster.local
   SPRING_RABBITMQ_PORT: "5672"
   APP_FRONTEND_URL: "https://foodrescue.invalid"

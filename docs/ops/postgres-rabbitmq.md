@@ -89,3 +89,50 @@ Puis un tunnel SSH vers la VM et http://localhost:15672. Le port n'est pas expos
 - La restauration depuis une sauvegarde est traitée dans SCRUM-74.
 - À faire ensuite : NetworkPolicies en default deny (seul `foodrescue-app` peut joindre PostgreSQL et RabbitMQ),
   Secrets chiffrés (Sealed Secrets ou SOPS, en coordination avec Malak).
+
+## Connexions saturées après la perte d'un nœud applicatif
+
+**Symptôme** : des microservices redémarrent en boucle (`CrashLoopBackOff`) avec
+`remaining connection slots are reserved for roles with the SUPERUSER attribute`.
+
+**Cause** (incident du 20/12/2026) : k3s-3 s'est arrêtée brutalement. Ses pods ont disparu sans fermer leurs connexions,
+et PostgreSQL les a gardées : 7 anciens pods x 10 connexions (pool Hikari par défaut) = 70 connexions mortes,
+plus 27 vivantes et 3 places réservées au super-utilisateur = 100 = `max_connections`. Les services qui redémarraient
+ne trouvaient plus de place.
+
+**Prévention** :
+- PostgreSQL : `tcp_keepalives_idle=60`, `tcp_keepalives_interval=10`, `tcp_keepalives_count=6` et
+  `tcp_user_timeout=120000` (arguments du conteneur dans `postgres.yaml`). Une connexion morte est fermée en ~2 min
+  au lieu de ~2 h (réglage Linux par défaut).
+- Microservices : `SPRING_DATASOURCE_HIKARI_MAXIMUMPOOLSIZE: "5"` dans les 7 ConfigMaps (`deploy/k8s/apps/base/`) :
+  35 connexions au lieu de 70, de la marge pour une mise à jour progressive.
+
+**Diagnostic** (lecture seule) :
+```bash
+kubectl -n foodrescue-infra exec postgres-0 -- psql -U postgres -c "show max_connections" \
+  -c "select usename, client_addr, state, count(*), min(backend_start) as oldest from pg_stat_activity where usename like 'svc_%' group by 1,2,3 order by 1,5"
+kubectl -n foodrescue-app get pods -o wide
+```
+Une IP `client_addr` qui n'appartient à aucun pod actuel = connexions d'un ancien pod.
+
+**Correction sans redémarrer PostgreSQL** : fermer seulement les connexions des IP mortes, puis supprimer les pods en
+`CrashLoopBackOff` pour qu'ils redémarrent aussitôt.
+```bash
+kubectl -n foodrescue-infra exec postgres-0 -- psql -U postgres -c "select usename, client_addr, pg_terminate_backend(pid) from pg_stat_activity where usename like 'svc_%' and state = 'idle' and client_addr in ('<ip-morte-1>','<ip-morte-2>')"
+kubectl -n foodrescue-app delete pod <pod-en-crashloop>
+```
+
+**Mise en place de la prévention** (dans cet ordre) :
+1. PostgreSQL, appliqué à la main depuis k3s-1 (hors Argo CD). Le pod `postgres-0` redémarre (~30 s de coupure pour
+   tous les services, qui se reconnectent seuls) : prévenir l'équipe avant.
+   ```bash
+   kubectl apply -f deploy/k8s/infra/postgres/postgres.yaml
+   kubectl -n foodrescue-infra rollout status statefulset/postgres
+   kubectl -n foodrescue-infra exec postgres-0 -- psql -h 127.0.0.1 -U postgres -c "show tcp_keepalives_idle" -c "show tcp_user_timeout"
+   ```
+   Attendu : `60` et `2min`. Utiliser `-h 127.0.0.1` : par le socket Unix (sans `-h`), PostgreSQL affiche `0`
+   car ces réglages ne concernent que les connexions TCP.
+2. Microservices : synchronisation Argo CD. Les ConfigMaps changent mais **les pods gardent l'ancienne valeur** tant
+   qu'ils ne sont pas recréés : redémarrer les 7 Deployments (action « Restart » d'Argo CD ou
+   `kubectl -n foodrescue-app rollout restart deploy/<service>`), par vagues.
+3. Vérifier avec le diagnostic ci-dessus : ~5 connexions par compte `svc_*`, ~35 au total.

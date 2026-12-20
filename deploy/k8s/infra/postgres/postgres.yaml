@@ -79,8 +79,25 @@ spec:
                   key: POSTGRES_PASSWORD
             - name: PGDATA
               value: /var/lib/postgresql/data/pgdata
-          # Journaux utiles au diagnostic du démarrage
-          args: ["-c", "log_checkpoints=on", "-c", "log_connections=off"]
+          # Journaux utiles au diagnostic du démarrage.
+          # Connexions mortes (pod disparu avec son nœud sans fermer ses connexions) : sans réglage, Linux ne
+          # les détecte qu'après ~2 h et elles occupent les places de max_connections (100), ce qui a empêché
+          # 4 services de redémarrer le 20/12/2026 (SCRUM-62). Ici : sonde TCP après 60 s d'inactivité, puis
+          # toutes les 10 s, connexion fermée après 6 échecs (~2 min) ; tcp_user_timeout couvre le cas où
+          # des données envoyées restent sans accusé de réception (2 min).
+          args:
+            - "-c"
+            - "log_checkpoints=on"
+            - "-c"
+            - "log_connections=off"
+            - "-c"
+            - "tcp_keepalives_idle=60"
+            - "-c"
+            - "tcp_keepalives_interval=10"
+            - "-c"
+            - "tcp_keepalives_count=6"
+            - "-c"
+            - "tcp_user_timeout=120000"
           securityContext:
             allowPrivilegeEscalation: false
           resources:

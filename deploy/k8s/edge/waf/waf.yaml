@@ -58,9 +58,9 @@ spec:
           env:
             - name: BACKEND
               value: http://traefik-internal.foodrescue-edge.svc.cluster.local:80
-            # DetectionOnly pendant les tests des vrais parcours, puis On avant toute ouverture aux utilisateurs
+            # On : le WAF bloque (403). Retour arrière : DetectionOnly (journalise sans bloquer), puis kubectl apply -k
             - name: MODSEC_RULE_ENGINE
-              value: DetectionOnly
+              value: "On"   # guillemets obligatoires : sans eux, YAML lit un booléen
             - name: BLOCKING_PARANOIA
               value: "1"
             - name: ANOMALY_INBOUND

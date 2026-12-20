@@ -12,7 +12,7 @@ Tests réalisés le 20/12/2026 sur la recette (`foodrescue-app`), service testé
 |---|---|
 | Replicas | 1 par service |
 | Nœud applicatif | un seul disponible (k3s-3) ; k3s-2 arrêté |
-| Stratégie de mise à jour | `RollingUpdate`, `maxSurge: 1`, `maxUnavailable: 0` |
+| Stratégie de mise à jour | `RollingUpdate`, `maxSurge: 1`, `maxUnavailable: 0`, sauf **product-service** en `Recreate` (volume `product-uploads` en `ReadWriteOnce`, utilisable par un seul pod à la fois) |
 | Sondes | `startupProbe`, `readinessProbe`, `livenessProbe` en TCP sur le port `http` |
 | Chemin d'une requête | WAF (k3s-3, HTTPS) → api-gateway → offer-service, découvert par Eureka |
 | Déploiement | Argo CD, synchronisation manuelle depuis `main` (`deploy/k8s/apps/recette`) |
@@ -96,6 +96,7 @@ Tableau de bord « Food Rescue - vue d'ensemble », 20:35 → 20:50 :
 | Limite | Conséquence |
 |---|---|
 | 1 replica par service | toute perte de pod coupe le service : environ 1 minute pour une suppression, 25 s pour une mise à jour |
+| product-service en `Recreate` | sa mise à jour ou son retour arrière arrête l'ancien pod avant de démarrer le nouveau : coupure comparable au test 1 (environ 1 minute), pas 25 s |
 | Cache Eureka de la gateway | environ 25 à 30 s d'erreurs après l'arrêt d'un pod, même quand le nouveau est prêt |
 | Un seul nœud applicatif (k3s-3) | arrêt de k3s-3 = application indisponible ; au retour, les 11 JVM démarrent ensemble (environ 15 min observées le 20/12) |
 | k3s-1 point de défaillance unique | plan de contrôle, PostgreSQL, RabbitMQ et monitoring sur un seul nœud : pas de haute disponibilité |

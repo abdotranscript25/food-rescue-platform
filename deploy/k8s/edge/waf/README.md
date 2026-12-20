@@ -12,13 +12,13 @@ Cette première étape est une **preuve de concept locale** (Docker), testable s
 |---|---|
 | `docker-compose.waf.yml` | WAF + application factice (`whoami`) qui renvoie la requête reçue |
 | `exclusions-avant-crs.conf` | exceptions ciblées aux règles CRS (une route, un champ) |
-| `test-waf.sh` | 10 attaques qui doivent être refusées, 11 requêtes normales de l'application qui doivent passer |
+| `test-waf.sh` | 10 attaques et 2 contrôles des exceptions qui doivent être refusés, 13 requêtes normales de l'application qui doivent passer |
 
 ## Lancer et tester
 
 ```bash
 docker compose -f deploy/k8s/edge/waf/docker-compose.waf.yml up -d
-bash deploy/k8s/edge/waf/test-waf.sh                 # attendu : 21 OK, 0 échec
+bash deploy/k8s/edge/waf/test-waf.sh                 # attendu : 25 OK, 0 échec
 bash deploy/k8s/edge/waf/test-waf.sh https://k3s-3.tail917879.ts.net attaques   # vrai site, WAF en blocage : 10 OK
 docker logs waf-modsecurity                         # journal d'audit JSON des requêtes refusées
 docker compose -f deploy/k8s/edge/waf/docker-compose.waf.yml down
@@ -59,6 +59,10 @@ Exceptions (`exclusions-avant-crs.conf`) : seuls les champs de mot de passe de `
 `/update-password` ne sont pas inspectés. Un mot de passe fort peut contenir `' " ; -- < >` et il est haché, jamais
 réaffiché ni injecté dans une requête SQL. Vérifié : le même mot de passe est bloqué sur une autre route, et une
 injection dans le champ email de la connexion reste bloquée.
+
+Page `/payment-success` : les règles 943110 et 943120 (fixation de session) sont retirées, car Stripe y renvoie le client
+avec `session_id`, le numéro du paiement. Le 20 décembre 2026, le WAF en blocage refusait cette page après un vrai
+paiement de test. Les autres règles et les autres pages ne changent pas.
 
 ## Sur le cluster
 

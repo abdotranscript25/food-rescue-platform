@@ -56,6 +56,9 @@ verifier "Scanner connu (sqlmap)"                    bloque -A 'sqlmap/1.8' "$UR
 verifier "Méthode non autorisée (TRACE)"             bloque -X TRACE "$URL/api/offers"
 
 if [ "$MODE" = tout ]; then
+echo "== Exceptions : le reste doit rester bloqué"
+verifier "session_id sur une autre page"             bloque "$URL/login?session_id=cs_test_exemple"
+verifier "Injection SQL dans session_id"             bloque "$URL/payment-success?session_id=1'%20OR%20'1'='1"
 echo "== Requêtes normales : doivent passer"
 verifier "Page d'accueil"                            passe "$URL/"
 verifier "Liste des offres"                          passe "$URL/api/offers/available"
@@ -67,6 +70,9 @@ json "Réservation (POST JSON)" passe POST "/api/reservations" '{"offerId":42,"q
 json "Mise à jour d'offre (PUT)" passe PUT "/api/offers/42" '{"title":"Panier de légumes","price":4.5,"quantity":10}'
 verifier "Suppression d'offre (DELETE)"              passe -X DELETE "$URL/api/offers/42"
 json "Avis normal avec apostrophe" passe POST "/api/reviews" "{\"merchantId\":1,\"rating\":5,\"comment\":\"Très bon accueil, l'équipe est sympa !\"}"
+verifier "Retour de paiement Stripe"                 passe -H 'Referer: https://checkout.stripe.com/' \
+  "$URL/payment-success?session_id=cs_test_exemple"
+verifier "Retour de paiement sans Referer"           passe "$URL/payment-success?session_id=cs_test_exemple"
 verifier "Préflight CORS (OPTIONS)"                  passe -X OPTIONS -H 'Origin: http://localhost:5173' \
   -H 'Access-Control-Request-Method: PUT' "$URL/api/offers/42"
 fi

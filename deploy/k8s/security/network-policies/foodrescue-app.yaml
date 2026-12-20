@@ -230,10 +230,13 @@ spec:
       app.kubernetes.io/name: payment-service
   policyTypes: ["Ingress"]
   ingress:
+    # stripe-listener : relais des confirmations de paiement Stripe (SCRUM-58, stripe-listener.yaml)
     - from:
         - podSelector:
-            matchLabels:
-              app.kubernetes.io/name: api-gateway
+            matchExpressions:
+              - key: app.kubernetes.io/name
+                operator: In
+                values: [api-gateway, stripe-listener]
       ports:
         - port: 8086
           protocol: TCP

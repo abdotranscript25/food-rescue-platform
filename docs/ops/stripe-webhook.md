@@ -4,14 +4,57 @@ Après un paiement, Stripe envoie un message (webhook) à `/api/payments/webhook
 L'adresse du cluster n'est joignable que depuis Tailscale : Stripe ne peut pas l'appeler. Sans solution, le client paie,
 puis sa réservation est annulée après 40 minutes.
 
-**Solution pour la recette et la démonstration :** `stripe listen`, l'outil officiel de Stripe, tourne sur k3s-3. Il se
-connecte lui-même à Stripe, reçoit les messages et les transmet au site, en passant par le WAF. Aucun port n'est ouvert sur Internet.
+**Solution pour la recette et la démonstration :** `stripe listen`, l'outil officiel de Stripe. Il se connecte lui-même
+à Stripe, reçoit les messages et les transmet à payment-service. Aucun port n'est ouvert sur Internet.
+
+Il tourne dans le cluster, dans le pod `stripe-listener` (`deploy/k8s/apps/base/stripe-listener.yaml`), déployé par
+Argo CD comme les autres services. Plus besoin de laisser un terminal ouvert : le pod démarre avec le cluster et
+redémarre seul en cas d'erreur.
 
 ```
-Stripe  <--connexion sortante--  stripe listen (k3s-3)  --HTTPS-->  WAF --> Traefik --> api-gateway --> payment-service
+Stripe  <--connexion sortante--  pod stripe-listener  --HTTP interne-->  payment-service
 ```
 
 Uniquement avec Stripe en **mode test**. Pour un vrai service, il faudrait une adresse publique et un webhook créé dans Stripe.
+
+## Relais dans le cluster (solution normale)
+
+**Mise en place (une fois, administrateur du cluster), dans cet ordre :**
+
+1. Règles réseau : `kubectl apply -f deploy/k8s/security/network-policies/cilium-stripe-listener.yaml`, puis
+   `kubectl apply -f deploy/k8s/security/network-policies/foodrescue-app.yaml` (payment-service accepte le relais).
+2. Synchroniser Argo CD : le pod `stripe-listener` démarre.
+3. Arrêter `stripe listen` s'il tourne encore sur k3s-3 (`Ctrl+C`) : deux relais transmettraient chaque message deux fois.
+4. Vérifier que payment-service connaît le secret de signature du relais (aucun secret n'est affiché) :
+
+```bash
+A=$(kubectl -n foodrescue-app exec deploy/stripe-listener -- sh -c 'stripe listen --print-secret --skip-update --device-name foodrescue-recette' | tr -d '\r\n' | sha256sum)
+B=$(kubectl -n foodrescue-app get secret payment-service-runtime -o jsonpath='{.data.STRIPE_WEBHOOK_SECRET}' | base64 -d | sha256sum)
+[ "$A" = "$B" ] && echo "OK : même secret" || echo "DIFFÉRENT : refaire l'étape 2 plus bas, avec la commande du relais"
+unset A B
+```
+
+Si le secret est différent, refaire l'étape 2 plus bas en remplaçant `W=$(stripe listen --print-secret)` par
+`W=$(kubectl -n foodrescue-app exec deploy/stripe-listener -- sh -c 'stripe listen --print-secret --skip-update --device-name foodrescue-recette' | tr -d '\r\n')`.
+
+**Vérifier qu'il fonctionne :**
+
+```bash
+kubectl -n foodrescue-app get deploy stripe-listener               # 1/1
+kubectl -n foodrescue-app logs deploy/stripe-listener --tail=20    # « Ready! », puis une ligne par paiement
+```
+
+Après un paiement avec la carte de test `4242 4242 4242 4242` : `checkout.session.completed`, puis `[200]`. Le secret
+affiché au démarrage est masqué (`whsec_[masqué]`) : il n'arrive ni dans `kubectl logs` ni dans Loki.
+
+**Message manqué** (relais arrêté pendant un paiement) : dans le pod,
+`kubectl -n foodrescue-app exec deploy/stripe-listener -- stripe events resend <evt_...> --skip-update`. Le relais le transmet à nouveau.
+
+## Solution de secours : `stripe listen` à la main sur k3s-3
+
+Si le pod ne peut pas tourner. Le message passe alors par le WAF :
+`stripe listen (k3s-3) --HTTPS--> WAF --> Traefik --> api-gateway --> payment-service`.
+Ne jamais lancer les deux en même temps : `kubectl -n foodrescue-app scale deploy/stripe-listener --replicas=0` d'abord.
 
 ## 1. Installation (une fois, sur k3s-3)
 
@@ -63,12 +106,13 @@ Attendu dans ce terminal : `checkout.session.completed`, puis `[200]`. La réser
 
 | Réponse affichée | Cause probable | Que faire |
 |---|---|---|
-| `[400]` | secret de signature différent | refaire l'étape 2 |
+| `[400]` | secret de signature différent | refaire l'étape 2 (avec le relais : vérification ci-dessus) |
 | `[403]` | bloqué par le WAF ou la Gateway | journaux du WAF, [guide-exploitation.md](guide-exploitation.md), section 4 |
 | `[404]` | application ou Ingress pas encore déployés | `kubectl -n foodrescue-app get deploy,ingress` |
 | `[500]` | erreur dans payment-service | `kubectl -n foodrescue-app logs deploy/payment-service --tail=50` |
 | `[502]`, `[504]` | WAF, Traefik ou application arrêtés | [guide-exploitation.md](guide-exploitation.md), section 5 |
 | rien ne s'affiche | `stripe listen` lancé avec un autre compte Stripe | refaire l'`export` de l'étape 2 |
+| pod `stripe-listener` qui redémarre en boucle | Stripe injoignable ou clé refusée | `kubectl -n foodrescue-app logs deploy/stripe-listener --previous`, règle `cilium-stripe-listener.yaml` |
 
 **« Erreur de paiement » sur le site, avant même la page Stripe** (payment-service n'arrive pas à créer le paiement) :
 

@@ -13,6 +13,7 @@ resources:
   - product-service.yaml
   - payment-service.yaml
   - delivery-service.yaml
+  - stripe-listener.yaml
   - frontend.yaml
 labels:
   -

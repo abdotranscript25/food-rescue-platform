@@ -1,0 +1,28 @@
+# CiliumNetworkPolicy : sortie Internet du relais stripe-listener vers Stripe uniquement (SCRUM-58)
+# - api.stripe.com : ouverture de la session de l'outil « stripe listen » ;
+# - stripecli-ws-*.stripe.com : connexion permanente qui reçoit les messages de paiement. Relevé le 20/12/2026 :
+#   stripecli-ws-nw.stripe.com. Le « * » couvre une autre région choisie par Stripe, sans sortir de stripe.com.
+# HTTPS (443) seulement. Aucune autre sortie vers Internet (pas de 0.0.0.0/0 ni world).
+# Le relais joint payment-service par la règle « sortie-vers-applications » de foodrescue-app.yaml, et
+# payment-service l'accepte par « entree-payment-service ».
+# Dépend de cilium-dns.yaml (résolution du nom par le proxy DNS de Cilium).
+#
+# Appliqué par l'administrateur du cluster :
+#   kubectl apply -f deploy/k8s/security/network-policies/cilium-stripe-listener.yaml
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: stripe-listener-sortie-stripe
+  namespace: foodrescue-app
+spec:
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/name: stripe-listener
+  egress:
+    - toFQDNs:
+        - matchName: api.stripe.com
+        - matchPattern: "stripecli-ws-*.stripe.com"
+      toPorts:
+        - ports:
+            - port: "443"
+              protocol: TCP

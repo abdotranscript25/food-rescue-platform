@@ -25,6 +25,9 @@ replicas:
     count: 1
   - name: frontend
     count: 1
+  # Toujours 1 : deux relais transmettraient chaque paiement deux fois
+  - name: stripe-listener
+    count: 1
 images:
   - name: registry.invalid/discovery-service
     newName: docker.io/abdo202/discovery-service

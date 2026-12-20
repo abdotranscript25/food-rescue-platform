@@ -70,6 +70,17 @@ Attendu dans ce terminal : `checkout.session.completed`, puis `[200]`. La réser
 | `[502]`, `[504]` | WAF, Traefik ou application arrêtés | [guide-exploitation.md](guide-exploitation.md), section 5 |
 | rien ne s'affiche | `stripe listen` lancé avec un autre compte Stripe | refaire l'`export` de l'étape 2 |
 
+**« Erreur de paiement » sur le site, avant même la page Stripe** (payment-service n'arrive pas à créer le paiement) :
+
+| Cause | Vérification | Que faire |
+|---|---|---|
+| Montant trop petit | un panier de 5 MAD a été refusé, 66 MAD accepté (20/12/2026) | tester avec un panier plus cher ; Stripe impose un montant minimum par devise |
+| payment-service ne joint pas Stripe | `kubectl -n foodrescue-app exec deploy/payment-service -- curl -s -o /dev/null -w "%{http_code}" https://api.stripe.com` : `404` attendu, `000` = injoignable | vérifier `ndots: "2"` dans `payment-service.yaml` et les règles Cilium ([network-policies/README.md](../../deploy/k8s/security/network-policies/README.md)) |
+| Clé Stripe absente ou fausse | tableau de bord Stripe, section des journaux d'API | [gestion-secrets.md](gestion-secrets.md) |
+
+payment-service n'écrit pas l'erreur de Stripe dans ses journaux : le détail se lit seulement dans le tableau de bord
+Stripe.
+
 **Message manqué** (outil arrêté pendant un paiement, ou erreur) : relancer `stripe listen`, puis, dans un autre terminal
 avec la même clé, `stripe events resend <evt_...>`. L'identifiant est dans le tableau de bord Stripe, section des
 événements. Le faire dans les 40 minutes, avant l'annulation de la réservation. Un message reçu deux fois est ignoré.

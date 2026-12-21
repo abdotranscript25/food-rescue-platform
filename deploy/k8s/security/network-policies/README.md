@@ -8,6 +8,7 @@ connexions PostgreSQL et RabbitMQ.
 |---|---|---|
 | `cilium-dns.yaml` | DNS vers kube-dns uniquement, avec inspection DNS | administrateur du cluster, **en premier** |
 | `cilium-payment-stripe.yaml` | sortie de payment-service vers `api.stripe.com:443` uniquement | administrateur du cluster |
+| `cilium-stripe-listener.yaml` | sortie du relais stripe-listener vers `api.stripe.com` et `stripecli-ws-*.stripe.com`, port 443 uniquement (SCRUM-58) | administrateur du cluster |
 | `cilium-offer-service-http.yaml` | seule règle d'entrée d'offer-service, filtrée au niveau HTTP (L7) | administrateur du cluster |
 | `foodrescue-app.yaml` | 12 NetworkPolicies standard : refus par défaut, Eureka, Gateway, Feign, sorties PostgreSQL / RabbitMQ | OPS de `foodrescue-app`, **après** `cilium-dns.yaml` |
 | `foodrescue-infra.yaml` | refus par défaut, DNS, entrées PostgreSQL et RabbitMQ | administrateur du cluster |
@@ -17,7 +18,7 @@ connexions PostgreSQL et RabbitMQ.
 | `monitoring.yaml` | refus par défaut dans `monitoring` et `monitoring-collecte` ; Alloy -> Loki, Grafana -> Prometheus / Loki, Prometheus -> cibles (SCRUM-75) | administrateur du cluster |
 | `test-blocage-hubble.yaml` | test isolé de blocage dans un namespace jetable (SCRUM-73) | — |
 
-Ordre d'application : `cilium-dns.yaml`, puis les deux autres règles Cilium, puis `foodrescue-app.yaml` et
+Ordre d'application : `cilium-dns.yaml`, puis les autres règles Cilium de `foodrescue-app`, puis `foodrescue-app.yaml` et
 `foodrescue-infra.yaml`. Monitoring : `cilium-monitoring.yaml` puis `monitoring.yaml`. Appliquer le refus par défaut sans la règle DNS couperait la résolution de noms de tous les pods.
 
 Règles à respecter en modifiant ces fichiers :
@@ -56,6 +57,8 @@ ouvrir le réseau.
 | 7 services avec base | PostgreSQL (`foodrescue-infra`) | 5432 | données |
 | delivery, user, reservation, payment, notification | RabbitMQ (`foodrescue-infra`) | 5672 | événements |
 | payment-service | `api.stripe.com` | 443 | paiements Stripe (mode test) |
+| stripe-listener | `api.stripe.com`, `stripecli-ws-*.stripe.com` | 443 | réception des confirmations de paiement |
+| stripe-listener | payment-service | 8086 | transmission des confirmations (`/api/payments/webhook`) |
 | Job d'initialisation, sauvegardes | PostgreSQL | 5432 | administration des bases |
 | Prometheus (`monitoring`) | microservices sauf offer-service, frontend et eureka-server | port du service | `/actuator/prometheus` |
 | Prometheus | offer-service | 8081 | règle L7 : `GET /actuator/prometheus` uniquement |
@@ -77,6 +80,7 @@ Non couvert pour l'instant :
 kubectl apply --dry-run=server -f deploy/k8s/security/network-policies/foodrescue-app.yaml        # OPS de foodrescue-app
 kubectl apply --dry-run=server -f deploy/k8s/security/network-policies/cilium-dns.yaml \
   -f deploy/k8s/security/network-policies/cilium-payment-stripe.yaml \
+  -f deploy/k8s/security/network-policies/cilium-stripe-listener.yaml \
   -f deploy/k8s/security/network-policies/cilium-offer-service-http.yaml                         # administrateur
 kubectl apply --dry-run=server -f deploy/k8s/security/network-policies/foodrescue-infra.yaml      # administrateur
 ```
@@ -106,7 +110,7 @@ kubectl -n foodrescue-app exec deploy/api-gateway -- \
 hubble observe -n foodrescue-app --protocol http --verdict DROPPED --last 10
 ```
 
-Sortie Internet : seul `api.stripe.com` est joignable, et seulement depuis payment-service.
+Sortie Internet : seul Stripe est joignable, et seulement depuis payment-service et le relais stripe-listener.
 ```bash
 hubble observe -n foodrescue-app --to-fqdn api.stripe.com --last 10
 ```

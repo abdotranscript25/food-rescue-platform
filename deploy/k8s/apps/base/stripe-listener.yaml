@@ -1,0 +1,103 @@
+# Relais des confirmations de paiement Stripe (SCRUM-58)
+#
+# Le site n'est joignable que depuis Tailscale : Stripe ne peut pas appeler /api/payments/webhook. L'outil officiel
+# « stripe listen » se connecte lui-même à Stripe (connexion sortante), reçoit les messages de paiement et les transmet
+# directement à payment-service. Il tournait à la main dans un terminal de k3s-3 : terminal fermé = réservations
+# payées mais bloquées « en attente de paiement ». Ce pod le remplace et redémarre seul en cas d'erreur.
+#
+# Mode test Stripe uniquement. Un seul pod (Recreate) : deux relais en même temps transmettraient chaque message deux fois.
+# Réseau : sortie vers Stripe par cilium-stripe-listener.yaml, entrée de payment-service par foodrescue-app.yaml.
+# Secret de signature et vérifications : docs/ops/stripe-webhook.md.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: stripe-listener
+  labels:
+    app.kubernetes.io/name: stripe-listener
+spec:
+  replicas: 0
+  revisionHistoryLimit: 3
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: stripe-listener
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: stripe-listener
+    spec:
+      automountServiceAccountToken: false
+      nodeSelector:
+        foodrescue/role: app
+      # Même raison que payment-service : les noms de Stripe sont demandés tels quels (règle toFQDNs)
+      dnsConfig:
+        options:
+          - name: ndots
+            value: "2"
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        -
+          name: stripe-listener
+          # Image officielle de Stripe, version 1.57.0, figée par son empreinte
+          image: "docker.io/stripe/stripe-cli:v1.57.0@sha256:06cd14c5758daa6f7b5155b911a8d7b6c0499d069fdad5f3a05a6e4d11779585"
+          # Au démarrage, l'outil affiche le secret de signature (whsec_...). La boucle le masque avant qu'il arrive dans
+          # les journaux (kubectl logs, Loki). pipefail : si l'outil s'arrête en erreur, le conteneur aussi, et
+          # Kubernetes le relance.
+          command: ["/bin/sh", "-c"]
+          args:
+            - |
+              set -o pipefail
+              stripe listen --skip-update --color off --device-name foodrescue-recette \
+                --events checkout.session.completed,checkout.session.expired \
+                --forward-to http://payment-service:8086/api/payments/webhook 2>&1 |
+              while IFS= read -r ligne; do
+                case "$ligne" in
+                  *whsec_*) echo "${ligne%%whsec_*}whsec_[masqué]" ;;
+                  *) echo "$ligne" ;;
+                esac
+              done
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              cpu: 200m
+              memory: 128Mi
+          env:
+            # L'outil lit sa configuration dans $HOME : dossier temporaire, le reste du disque est en lecture seule
+            -
+              name: HOME
+              value: /tmp
+            # Pas de statistiques d'usage envoyées à Stripe (r.stripe.com, refusé par le réseau de toute façon)
+            -
+              name: STRIPE_CLI_TELEMETRY_OPTOUT
+              value: "1"
+            # La clé de test de payment-service : les messages viennent du même compte Stripe
+            -
+              name: STRIPE_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: payment-service-runtime
+                  key: STRIPE_SECRET_KEY
+          volumeMounts:
+            -
+              name: tmp
+              mountPath: /tmp
+      volumes:
+        -
+          name: tmp
+          emptyDir:
+            sizeLimit: 16Mi
